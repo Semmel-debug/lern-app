@@ -1,7 +1,7 @@
 // Erst aus dem Netz laden, ohne Netz aus dem Speicher: so kommen Updates an und offline geht trotzdem.
-const CACHE = 'lernapp-v1';
+const CACHE = 'lernapp-v2';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/pictures.js', 'js/davinci.js', 'js/ki.js', 'js/app.js', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/pictures.js', 'js/davinci.js', 'js/ki.js', 'js/tools.js', 'js/creative.js', 'js/extras.js', 'js/app.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -1,101 +1,95 @@
-const WORLDS = [WORLD_KI, WORLD_DAVINCI];
+const WORLDS = [WORLD_KI, WORLD_DAVINCI, ...TOOL_WORLDS, ...CREATIVE_WORLDS];
 const STORE = 'lernapp-v1';
-const PASS = 0.6; // Anteil richtiger Antworten, ab dem eine Lektion geschafft ist
+const PASS = 0.6;
+const HEARTS = 3;
+const GOAL = 50;                 // Punkte pro Tag
+const REVIEW_DAYS = [1, 3];      // Wiederholung höchstens zweimal, danach nie wieder
 
 const $view = document.getElementById('view');
 const $top = document.getElementById('top');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const $ = sel => $view.querySelector(sel);
+const $$ = sel => [...$view.querySelectorAll(sel)];
 
 // ---------- Speicher ----------
+function day(offset = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  const two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
 function load() {
-  const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false };
+  const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0 };
   try { return { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; }
   catch { return empty; }
 }
 let state = load();
 const save = () => localStorage.setItem(STORE, JSON.stringify(state));
 
-// Lokales Datum, nicht UTC, sonst kippt der Tag nachts falsch.
-function day(offset = 0) {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-}
-const currentStreak = () => (state.lastDay === day() || state.lastDay === day(-1) ? state.streak : 0);
-
 const allLessons = () => WORLDS.flatMap(w => w.lessons);
+const total = l => l.quiz.length + (l.play ? 1 : 0);
 const passed = l => (state.best[l.id] || 0) >= Math.ceil(l.quiz.length * PASS);
-const points = () => Object.values(state.best).reduce((sum, n) => sum + n * 10, 0);
+const points = () => Object.values(state.best).reduce((s, n) => s + n * 10, 0) + state.bonus;
+const level = () => Math.floor(points() / 200) + 1;
 const doneIn = w => w.lessons.filter(passed).length;
 const doneTotal = () => allLessons().filter(passed).length;
+const todayXp = () => (state.today.day === day() ? state.today.xp : 0);
+const currentStreak = () => (state.lastDay === day() || state.lastDay === day(-1) ? state.streak : 0);
+const dueLessons = () => allLessons().filter(l => state.review[l.id] && state.review[l.id].due <= day());
+
+function addXp(n) {
+  if (n <= 0) return;
+  state.today = { day: day(), xp: todayXp() + n };
+}
+function keepStreak() {
+  if (state.lastDay === day()) return;
+  state.streak = state.lastDay === day(-1) ? state.streak + 1 : 1;
+  state.lastDay = day();
+  state.maxStreak = Math.max(state.maxStreak, state.streak);
+}
 
 // ---------- Abzeichen ----------
 const BADGES = [
-  ['🚀', 'Erster Schritt', 'Erste Lektion geschafft', '#3b6ef5', () => doneTotal() >= 1],
-  ['📚', 'Dranbleiber', '5 Lektionen geschafft', '#8a5cf6', () => doneTotal() >= 5],
-  ['🎯', 'Volltreffer', 'Ein Quiz ohne Fehler', '#e5484d', () => state.perfect],
-  ['🔥', '3 Tage', '3 Tage am Stück', '#f76b15', () => state.maxStreak >= 3],
+  ['🚀', 'Erster Schritt', 'Erste Lektion', '#6a5ae0', () => doneTotal() >= 1],
+  ['📚', 'Dranbleiber', '5 Lektionen', '#22b07d', () => doneTotal() >= 5],
+  ['🦉', 'Vielwisser', '25 Lektionen', '#3b82f6', () => doneTotal() >= 25],
+  ['🎯', 'Volltreffer', 'Lektion ohne Fehler', '#e5484d', () => state.perfect],
+  ['🔥', '3 Tage', '3 Tage am Stück', '#f26b38', () => state.maxStreak >= 3],
   ['⚡', '7 Tage', '7 Tage am Stück', '#f5b400', () => state.maxStreak >= 7],
-  ['💯', '100 Punkte', '100 Punkte gesammelt', '#12a594', () => points() >= 100],
-  ['💎', '500 Punkte', '500 Punkte gesammelt', '#0ea5e9', () => points() >= 500],
-  ['🧠', 'KI-Kenner', 'Alle KI-Lektionen', '#d6409f', () => doneIn(WORLD_KI) === WORLD_KI.lessons.length],
-  ['🎬', 'Cutter', 'Alle DaVinci-Lektionen', '#30a46c', () => doneIn(WORLD_DAVINCI) === WORLD_DAVINCI.lessons.length],
-  ['🏆', 'Alles geschafft', 'Alle Lektionen', '#c99a2e', () => doneTotal() === allLessons().length],
+  ['💯', '500 Punkte', '500 Punkte', '#12a594', () => points() >= 500],
+  ['💎', '2000 Punkte', '2000 Punkte', '#0ea5e9', () => points() >= 2000],
+  ['🧠', 'Frisch im Kopf', '5 Wiederholungen', '#d6409f', () => state.reviews >= 5],
+  ['🌍', 'Weltreise', 'In jeder Welt gelernt', '#30a46c', () => WORLDS.every(w => doneIn(w) > 0)],
+  ['🎬', 'Cutter', 'Alle DaVinci-Lektionen', '#b8461c', () => doneIn(WORLD_DAVINCI) === WORLD_DAVINCI.lessons.length],
+  ['👑', 'Alles geschafft', 'Alle Lektionen', '#c99a2e', () => doneTotal() === allLessons().length],
 ];
 const earned = () => BADGES.filter(b => b[4]()).map(b => b[1]);
 
-// ---------- Ansichten ----------
-const bar = (a, b) => `<div class="bar"><i style="width:${(a / b) * 100}%"></i></div>`;
+// ---------- Bausteine ----------
+const bar = (a, b, color) => `<div class="bar" ${color ? `style="--c:${color}"` : ''}><i style="width:${Math.min(1, a / b) * 100}%"></i></div>`;
 
-function lessonRow(l, i) {
-  const done = passed(l);
-  return `<a class="card row" href="#/lektion/${l.id}">
-    <span class="num ${done ? 'done' : ''}">${done ? '✓' : i + 1}</span>
-    <span class="grow">${l.title}<br><span class="muted">${done ? `${state.best[l.id]} von ${l.quiz.length} richtig` : `${l.quiz.length} Fragen`}</span></span>
-  </a>`;
+// Pixel, die Maskottchen-Eule.
+function mascot(mood = 'happy') {
+  const mouth = mood === 'sad' ? 'M42 70q8 -7 16 0' : 'M42 64q8 9 16 0';
+  return `<div class="mascot" aria-hidden="true"><svg viewBox="0 0 100 100">
+    <path d="M18 30L24 8l18 14zM82 30L76 8L58 22z" fill="#4636b0"/>
+    <ellipse cx="50" cy="55" rx="36" ry="40" fill="#6a5ae0"/>
+    <ellipse cx="50" cy="70" rx="22" ry="22" fill="#cfc8ff"/>
+    <circle cx="36" cy="42" r="13" fill="#fff"/><circle cx="64" cy="42" r="13" fill="#fff"/>
+    <circle class="eye" cx="38" cy="43" r="6" fill="#26215c"/><circle class="eye" cx="62" cy="43" r="6" fill="#26215c"/>
+    <path d="M45 53h10l-5 8z" fill="#f5b400"/>
+    <path d="${mouth}" fill="none" stroke="#26215c" stroke-width="3" stroke-linecap="round"/></svg></div>`;
 }
 
-function worldCard(w) {
-  return `<a class="card" href="#/welt/${w.id}">
-    <strong>${w.icon} ${w.name}</strong><br><span class="muted">${doneIn(w)} von ${w.lessons.length} Lektionen</span>
-    ${bar(doneIn(w), w.lessons.length)}</a>`;
-}
-
-function viewStart() {
-  const next = allLessons().find(l => !passed(l));
-  const world = next && WORLDS.find(w => w.lessons.includes(next));
-  $view.innerHTML = `<h1>Hallo! 👋</h1>
-    ${next
-      ? `<a class="card next" href="#/lektion/${next.id}"><span class="muted">Weiterlernen · ${world.name}</span><br><strong>${next.title}</strong></a>`
-      : `<div class="card next"><strong>Alles geschafft! 🏆</strong><br><span class="muted">Du kannst jede Lektion wiederholen.</span></div>`}
-    <h2>Lernwelten</h2>${WORLDS.map(worldCard).join('')}`;
-}
-
-function viewLearn() {
-  $view.innerHTML = `<h1>Lernen</h1>${WORLDS.map(worldCard).join('')}
-    <p class="muted">Weitere Lernwelten kommen später.</p>`;
-}
-
-function viewWorld(w) {
-  $view.innerHTML = `<h1>${w.icon} ${w.name}</h1>${w.lessons.map(lessonRow).join('')}`;
-}
-
-function viewBadges() {
-  const have = earned();
-  $view.innerHTML = `<h1>Abzeichen</h1><p class="muted">${have.length} von ${BADGES.length} freigeschaltet</p>
-    <div class="badges">${BADGES.map(([icon, name, desc, color]) => `
-      <div class="badge ${have.includes(name) ? '' : 'locked'}">
-        <div class="icon" style="background:${color}">${icon}</div>
-        <strong>${name}</strong><br><span class="muted">${desc}</span></div>`).join('')}</div>`;
-}
-
-function viewLesson(w, l) {
-  $view.innerHTML = `<p class="muted" style="margin-top:16px"><a href="#/welt/${w.id}">← ${w.name}</a></p>
-    <h1>${l.title}</h1>
-    <div class="pic">${l.pic}</div>
-    ${l.text.map(t => `<p>${t}</p>`).join('')}
-    <div class="card home"><strong>Für zu Hause</strong><br>${l.home}</div>
-    <button class="btn" id="go">Zum Quiz</button>`;
-  document.getElementById('go').onclick = () => runQuiz(w, l);
+function confetti() {
+  const box = document.getElementById('confetti');
+  const colors = ['#6a5ae0', '#f26b38', '#22b07d', '#f5b400', '#e5484d', '#3b82f6'];
+  for (let i = 0; i < 70; i++) {
+    const p = document.createElement('i');
+    p.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % 6]};animation-delay:${Math.random() * .5}s;--dx:${(Math.random() - .5) * 200}px`;
+    box.appendChild(p);
+    setTimeout(() => p.remove(), 3000);
+  }
 }
 
 const shuffle = arr => {
@@ -107,64 +101,278 @@ const shuffle = arr => {
   return a;
 };
 
-function runQuiz(w, l, index = 0, right = 0) {
-  if (index === l.quiz.length) return finish(w, l, right);
-  const [question, answers, why] = l.quiz[index];
+// Elemente im Bild nacheinander einblenden.
+function stagger() {
+  $$('.pic svg > *').forEach((el, i) => { el.style.animationDelay = `${Math.min(i * .06, 1.4)}s`; });
+}
+
+// ---------- Ansichten ----------
+function worldCard(w) {
+  return `<a class="world" style="--c:${w.color}" href="#/welt/${w.id}">
+    <span class="big">${w.icon}</span>${w.name}<br><small>${doneIn(w)} / ${w.lessons.length}</small>${bar(doneIn(w), w.lessons.length)}</a>`;
+}
+
+function viewStart() {
+  // Weiter in der zuletzt besuchten Welt, sonst die erste offene Lektion.
+  const last = WORLDS.find(w => w.id === state.lastWorld);
+  const next = (last && last.lessons.find(l => !passed(l))) || allLessons().find(l => !passed(l));
+  const world = next && WORLDS.find(w => w.lessons.includes(next));
+  const due = dueLessons().length;
+  const left = GOAL - todayXp();
+  $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${left > 0 ? `Noch ${left} Punkte bis zum Tagesziel!` : 'Tagesziel geschafft. Stark!'}
+      ${bar(todayXp(), GOAL, '#f26b38')}</div></div>
+    ${next ? `<a class="btn orange" href="#/lektion/${next.id}">▶ Weiter: ${esc(next.title)}<br><small>${world.name}</small></a>` : ''}
+    ${due ? `<a class="btn" href="#/ueben">🔁 Kurz wiederholen (${due})</a>` : ''}
+    <h2>Lernwelten</h2><div class="worlds">${WORLDS.map(worldCard).join('')}</div>`;
+}
+
+function viewLearn() {
+  $view.innerHTML = `<h1>Lernwelten</h1><div class="worlds">${WORLDS.map(worldCard).join('')}</div>`;
+}
+
+function viewWorld(w) {
+  const nowIndex = w.lessons.findIndex(l => !passed(l));
+  const wave = [0, 55, 80, 55, 0, -55, -80, -55];
+  $view.innerHTML = `<div class="banner" style="--c:${w.color}"><h1>${w.icon} ${w.name}</h1>${doneIn(w)} von ${w.lessons.length} geschafft</div>
+    ${w.id === 'davinci' ? '<a class="btn ghost" href="#/trainer">⌨️ Shortcut-Trainer</a>' : ''}
+    <div class="path" style="--c:${w.color}">${w.lessons.map((l, i) => {
+      const done = passed(l);
+      const stars = done ? Math.max(1, Math.round((state.best[l.id] / total(l)) * 3)) : 0;
+      return `<a class="step" style="--x:${wave[i % 8]}px" href="#/lektion/${l.id}">
+        <span class="node ${done ? 'done' : i === nowIndex ? 'now' : ''}">${done ? '✓' : i === nowIndex ? '▶' : i + 1}</span>
+        ${done ? `<span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>` : ''}
+        <small>${esc(l.title)}</small></a>`;
+    }).join('')}</div>`;
+}
+
+function viewBadges() {
+  const have = earned();
+  $view.innerHTML = `<h1>Deine Erfolge</h1>
+    <div class="card">Level ${level()} · ${points()} Punkte${bar(points() % 200, 200, '#6a5ae0')}<span class="muted">Noch ${200 - (points() % 200)} bis Level ${level() + 1}</span></div>
+    <p class="muted">${have.length} von ${BADGES.length} Abzeichen · ${doneTotal()} von ${allLessons().length} Lektionen</p>
+    <div class="badges">${BADGES.map(([icon, name, desc, color]) => `
+      <div class="card badge ${have.includes(name) ? '' : 'locked'}">
+        <div class="icon" style="background:${color}">${icon}</div>${name}<br><span class="muted">${desc}</span></div>`).join('')}</div>`;
+}
+
+function viewLesson(w, l) {
+  state.lastWorld = w.id;
+  save();
+  const clip = CLIPS[l.id];
+  $view.innerHTML = `<p style="margin-top:8px"><a class="muted" href="#/welt/${w.id}">← ${w.name}</a></p>
+    <h1>${esc(l.title)}</h1>
+    ${clip ? `<div class="pic"><video src="${clip}" autoplay muted loop playsinline controls></video></div>` : ''}
+    <div class="pic" style="--c:${w.color}">${l.pic}</div>
+    <div class="card">${l.text.map(t => `<p>${esc(t)}</p>`).join('')}</div>
+    <div class="card">🏡 <strong>Für zu Hause</strong><br>${esc(l.home)}</div>
+    <button class="btn" id="go">Los geht’s!</button>`;
+  stagger();
+  $('#go').onclick = () => runLesson(w, l);
+}
+
+// ---------- Aufgaben ----------
+function head(done, count, hearts) {
+  return `<div class="quizhead"><a href="#/" aria-label="Abbrechen">✕</a>${bar(done, count)}
+    ${hearts == null ? '' : `<span class="hearts">${'❤'.repeat(hearts)}${'♡'.repeat(HEARTS - hearts)}</span>`}</div>`;
+}
+
+function feedback(ok, why, next) {
+  const box = $('#after');
+  box.innerHTML = `<div class="hero">${mascot(ok ? 'happy' : 'sad')}<div class="bubble feedback ${ok ? 'ok' : 'no'}">
+    <strong>${ok ? ['Richtig!', 'Sauber!', 'Genau!', 'Stark!'][Math.floor(Math.random() * 4)] : 'Fast!'}</strong> ${esc(why)}</div></div>
+    <button class="btn ${ok ? '' : 'orange'}">Weiter</button>`;
+  box.querySelector('button').onclick = next;
+  box.scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+
+// Jede Aufgabe ruft done(richtig) genau einmal auf.
+function askChoice(top, [question, answers, why], done) {
   const order = shuffle(answers);
-  $view.innerHTML = `<p class="muted" style="margin-top:16px">Frage ${index + 1} von ${l.quiz.length}</p>
-    ${bar(index, l.quiz.length)}<h1>${question}</h1>
-    ${order.map(a => `<button class="answer">${a}</button>`).join('')}
-    <div id="after"></div>`;
-  window.scrollTo(0, 0);
-  const buttons = [...$view.querySelectorAll('.answer')];
+  $view.innerHTML = `${top}<h1>${esc(question)}</h1>${order.map(a => `<button class="answer">${esc(a)}</button>`).join('')}<div id="after"></div>`;
+  const buttons = $$('.answer');
   buttons.forEach((btn, i) => {
     btn.onclick = () => {
       const ok = order[i] === answers[0];
-      buttons.forEach((b, j) => {
-        b.disabled = true;
-        if (order[j] === answers[0]) b.classList.add('right');
-      });
+      buttons.forEach((b, j) => { b.disabled = true; if (order[j] === answers[0]) b.classList.add('right'); });
       if (!ok) btn.classList.add('wrong');
-      const after = document.getElementById('after');
-      after.innerHTML = `<p><strong>${ok ? 'Richtig! +1' : 'Leider nicht.'}</strong> ${why}</p><button class="btn">Weiter</button>`;
-      after.querySelector('button').onclick = () => runQuiz(w, l, index + 1, right + (ok ? 1 : 0));
-      after.scrollIntoView({ block: 'nearest' });
+      done(ok, why);
     };
   });
 }
 
+// Paare zuordnen
+function askMatch(top, [, question, pairs], done) {
+  const left = shuffle(pairs.map((p, i) => [p[0], i]));
+  const right = shuffle(pairs.map((p, i) => [p[1], i]));
+  const col = (items, side) => `<div>${items.map(([t, i]) => `<button class="answer" data-side="${side}" data-i="${i}">${esc(t)}</button>`).join('')}</div>`;
+  $view.innerHTML = `${top}<h1>${esc(question)}</h1><p class="muted">Tippe links und dann rechts.</p>
+    <div class="pairs">${col(left, 'l')}${col(right, 'r')}</div><div id="after"></div>`;
+  let pick = null, found = 0, errors = 0;
+  $$('.answer').forEach(btn => {
+    btn.onclick = () => {
+      if (!pick || pick.dataset.side === btn.dataset.side) {
+        if (pick) pick.classList.remove('sel');
+        pick = btn;
+        btn.classList.add('sel');
+        return;
+      }
+      const a = pick;
+      pick = null;
+      a.classList.remove('sel');
+      if (a.dataset.i === btn.dataset.i) {
+        [a, btn].forEach(b => { b.disabled = true; b.classList.add('right', 'gone'); });
+        if (++found === pairs.length) done(errors < 2, errors ? 'Alle Paare gefunden.' : 'Alles auf Anhieb!');
+      } else {
+        errors++;
+        [a, btn].forEach(b => { b.classList.add('wrong'); setTimeout(() => b.classList.remove('wrong'), 450); });
+      }
+    };
+  });
+}
+
+// In die richtige Reihenfolge tippen
+function askOrder(top, [, question, items], done) {
+  let mixed = shuffle(items);
+  if (mixed.join() === items.join()) mixed = [...mixed.slice(1), mixed[0]];
+  $view.innerHTML = `${top}<h1>${esc(question)}</h1><p class="muted">Tippe in der richtigen Reihenfolge.</p>
+    ${mixed.map(t => `<button class="answer">${esc(t)}</button>`).join('')}<div id="after"></div>`;
+  let at = 0, errors = 0;
+  $$('.answer').forEach((btn, i) => {
+    btn.onclick = () => {
+      if (mixed[i] === items[at]) {
+        btn.disabled = true;
+        btn.classList.add('right');
+        btn.textContent = `${++at}. ${mixed[i]}`;
+        if (at === items.length) done(errors < 2, errors ? 'Jetzt stimmt die Reihenfolge.' : 'Perfekt sortiert!');
+      } else {
+        errors++;
+        btn.classList.add('wrong');
+        setTimeout(() => btn.classList.remove('wrong'), 450);
+      }
+    };
+  });
+}
+
+const ask = (top, task, done) => ({ match: askMatch, order: askOrder }[task[0]] || askChoice)(top, task, done);
+
+function runLesson(w, l) {
+  const tasks = l.play ? [...l.quiz, l.play] : l.quiz;
+  let index = 0, right = 0, hearts = HEARTS;
+  const step = () => {
+    if (!hearts) return outOfHearts(w, l);
+    if (index === tasks.length) return finish(w, l, right);
+    window.scrollTo(0, 0);
+    ask(head(index, tasks.length, hearts), tasks[index], (ok, why) => {
+      if (ok) right++; else hearts--;
+      index++;
+      feedback(ok, why, step);
+    });
+  };
+  step();
+}
+
+function outOfHearts(w, l) {
+  $view.innerHTML = `<div class="hero">${mascot('sad')}<div class="bubble">Keine Herzen mehr. Schau dir die Lektion kurz an, dann klappt’s!</div></div>
+    <button class="btn orange" id="again">Nochmal ansehen</button><a class="btn ghost" href="#/welt/${w.id}">Zur Übersicht</a>`;
+  $('#again').onclick = () => viewLesson(w, l);
+}
+
 function finish(w, l, right) {
   const before = earned();
-  const oldPoints = points();
+  const oldPoints = points(), oldLevel = level();
+  const wasPassed = passed(l);
   state.best[l.id] = Math.max(state.best[l.id] || 0, right);
   const ok = right >= Math.ceil(l.quiz.length * PASS);
-  if (right === l.quiz.length) state.perfect = true;
-  if (ok && state.lastDay !== day()) {
-    state.streak = state.lastDay === day(-1) ? state.streak + 1 : 1;
-    state.lastDay = day();
-    state.maxStreak = Math.max(state.maxStreak, state.streak);
+  if (right === total(l)) state.perfect = true;
+  if (ok) {
+    keepStreak();
+    if (!wasPassed) state.review[l.id] = { stage: 0, due: day(REVIEW_DAYS[0]) };
   }
+  addXp(points() - oldPoints);
   save();
   renderTop();
-
   const fresh = BADGES.filter(b => b[4]() && !before.includes(b[1]));
   const next = w.lessons[w.lessons.indexOf(l) + 1];
-  const gained = points() - oldPoints;
-  $view.innerHTML = `<h1>${ok ? 'Geschafft! 🎉' : 'Noch nicht ganz'}</h1>
-    <div class="card"><strong>${right} von ${l.quiz.length} richtig</strong><br>
-      <span class="muted">${gained ? `+${gained} Punkte` : 'Punkte gibt es, wenn du dein bestes Ergebnis übertriffst.'}</span></div>
-    ${fresh.map(([icon, name, , color]) => `<div class="card row"><span class="num" style="background:${color};border:0">${icon}</span><span class="grow">Neues Abzeichen: <strong>${name}</strong></span></div>`).join('')}
-    ${ok ? `<div class="card home"><strong>Für zu Hause</strong><br>${l.home}</div>` : ''}
+  if (ok) confetti();
+  $view.innerHTML = `<div class="hero">${mascot(ok ? 'happy' : 'sad')}<div class="bubble">${ok ? 'Geschafft! 🎉' : 'Noch nicht ganz. Gleich nochmal?'}</div></div>
+    <div class="card">${right} von ${total(l)} richtig · +${points() - oldPoints} Punkte${bar(right, total(l))}</div>
+    ${level() > oldLevel ? `<div class="card">⬆️ Level ${level()} erreicht!</div>` : ''}
+    ${fresh.map(([icon, name]) => `<div class="card">${icon} Neues Abzeichen: <strong>${name}</strong></div>`).join('')}
+    ${ok ? `<div class="card">🏡 ${esc(l.home)}</div>` : ''}
     ${ok && next ? `<a class="btn" href="#/lektion/${next.id}">Nächste Lektion</a>` : ''}
-    <button class="btn ${ok ? 'ghost' : ''}" id="again">Quiz wiederholen</button>
+    <button class="btn ${ok ? 'ghost' : 'orange'}" id="again">Nochmal</button>
     <a class="btn ghost" href="#/welt/${w.id}">Zur Übersicht</a>`;
-  document.getElementById('again').onclick = () => runQuiz(w, l);
+  $('#again').onclick = () => runLesson(w, l);
   window.scrollTo(0, 0);
+}
+
+// ---------- Wiederholen ----------
+function viewReview() {
+  const due = dueLessons().slice(0, 6);
+  if (!due.length) {
+    $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">Heute ist nichts zu wiederholen. Jede Lektion kommt nur zweimal wieder: nach 1 und nach 3 Tagen.</div></div>
+      <a class="btn ghost" href="#/trainer">⌨️ Shortcut-Trainer</a>`;
+    return;
+  }
+  $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">${due.length} kurze Fragen aus früheren Lektionen.</div></div>
+    <button class="btn" id="go">Start</button>`;
+  $('#go').onclick = () => {
+    let index = 0, right = 0;
+    const step = () => {
+      if (index === due.length) {
+        state.reviews++;
+        state.bonus += right * 5;
+        addXp(right * 5);
+        keepStreak();
+        save();
+        renderTop();
+        confetti();
+        $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${right} von ${due.length} gewusst. +${right * 5} Punkte</div></div><a class="btn" href="#/">Fertig</a>`;
+        return;
+      }
+      const l = due[index];
+      ask(head(index, due.length, null), shuffle(l.quiz)[0], (ok, why) => {
+        const r = state.review[l.id];
+        r.stage++;
+        if (r.stage >= REVIEW_DAYS.length) delete state.review[l.id];
+        else r.due = day(REVIEW_DAYS[r.stage] - REVIEW_DAYS[r.stage - 1]);
+        save();
+        if (ok) right++;
+        index++;
+        feedback(ok, why, step);
+      });
+    };
+    step();
+  };
+}
+
+// ---------- Shortcut-Trainer ----------
+function viewTrainer() {
+  const rounds = shuffle(SHORTCUTS).slice(0, 8);
+  let index = 0, right = 0;
+  const step = () => {
+    if (index === rounds.length) {
+      confetti();
+      $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${right} von ${rounds.length} Shortcuts gewusst!</div></div>
+        <button class="btn" id="again">Neue Runde</button><a class="btn ghost" href="#/welt/davinci">Zurück</a>`;
+      $('#again').onclick = viewTrainer;
+      return;
+    }
+    const [key, meaning] = rounds[index];
+    const wrong = shuffle(SHORTCUTS.filter(s => s[1] !== meaning)).slice(0, 2).map(s => s[1]);
+    ask(`${head(index, rounds.length, null)}<div class="card keycap">${esc(key)}</div>`,
+      ['Was macht diese Taste?', [meaning, ...wrong], `${key}: ${meaning}`], (ok, why) => {
+        if (ok) right++;
+        index++;
+        feedback(ok, why, step);
+      });
+  };
+  step();
 }
 
 // ---------- Navigation ----------
 function renderTop() {
-  $top.innerHTML = `<span class="stat">🔥 ${currentStreak()} ${currentStreak() === 1 ? 'Tag' : 'Tage'}</span><span class="stat">⭐ ${points()} Punkte</span>`;
+  $top.innerHTML = `<span class="stat">🔥 ${currentStreak()}</span><span class="stat">🏅 Level ${level()}</span><span class="stat">⭐ ${points()}</span>`;
 }
 
 function route() {
@@ -176,6 +384,8 @@ function route() {
   if (page === 'lernen') { tab = 'lernen'; viewLearn(); }
   else if (page === 'welt' && world) { tab = 'lernen'; viewWorld(world); }
   else if (page === 'lektion' && lessonWorld) { tab = 'lernen'; viewLesson(lessonWorld, lessonWorld.lessons.find(l => l.id === id)); }
+  else if (page === 'ueben') { tab = 'ueben'; viewReview(); }
+  else if (page === 'trainer') { tab = 'ueben'; viewTrainer(); }
   else if (page === 'abzeichen') { tab = 'abzeichen'; viewBadges(); }
   else viewStart();
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
