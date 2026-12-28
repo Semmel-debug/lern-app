@@ -174,7 +174,13 @@ function viewLesson(w, l) {
     <div class="card">${l.text.map(t => `<p>${esc(t)}</p>`).join('')}</div>
     <div class="card">🏡 <strong>Für zu Hause</strong><br>${esc(l.home)}</div>
     <div class="card">✏️ <strong>Meine Notiz</strong><textarea id="note" rows="3" placeholder="Was willst du dir merken?">${esc(state.notes[l.id] || '')}</textarea></div>
+    <details class="card"><summary>🙋 <strong>Claude fragen</strong></summary>
+      <textarea id="ask" rows="3" placeholder="Was ist dir unklar?" aria-label="Deine Frage"></textarea>
+      <button class="btn ghost" id="copyask">📋 Frage kopieren</button><p class="muted" id="askmsg" role="status"></p>
+      <a class="btn ghost" href="https://claude.ai/new" target="_blank" rel="noopener">Claude öffnen</a></details>
     <button class="btn" id="go">Los geht’s!</button>`;
+  $('#copyask').onclick = () => copyText(tutorPrompt(w, l, $('#ask').value),
+    ok => { $('#askmsg').textContent = ok ? '✓ Kopiert. Jetzt bei Claude einfügen.' : 'Kopieren ging nicht.'; });
   $('#note').oninput = e => {
     if (e.target.value.trim()) state.notes[l.id] = e.target.value;
     else delete state.notes[l.id];
@@ -183,6 +189,8 @@ function viewLesson(w, l) {
   stagger();
   $('#go').onclick = () => runLesson(w, l);
 }
+
+const tutorPrompt = (w, l, question) => `Ich lerne gerade „${l.title}“ (${w.name}), ich bin Anfänger.\nIn der Lektion steht: ${l.text.join(' ')}\nMeine Frage: ${question.trim() || 'Erklär mir das bitte einfacher, mit einem Beispiel.'}`;
 
 // ---------- Aufgaben ----------
 function head(done, count, hearts) {

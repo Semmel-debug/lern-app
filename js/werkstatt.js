@@ -29,10 +29,12 @@ function viewWorkshop() {
     <h2>Eigene Lektionen</h2>
     ${state.own.map(o => `<a class="card" href="#/eigen/${esc(o.id)}">📝 ${esc(o.title)}<br><span class="muted">${o.cards.length} Karten</span></a>`).join('')}
     <a class="btn ghost" href="#/eigen/neu">＋ Eigene Lektion anlegen</a>
-    <h2>Sicherung</h2>
-    <div class="card"><p class="muted">Dein Fortschritt liegt nur auf diesem Gerät. Sichere ihn ab und zu als Datei.</p>
+    <h2>Sicherung und Abgleich</h2>
+    <div class="card"><p class="muted">Dein Fortschritt liegt nur auf diesem Gerät. Für den Abgleich: hier speichern oder teilen, auf dem anderen Gerät „Zusammenführen“.</p>
       <button class="btn ghost" id="export">⬇️ Sicherung speichern</button>
-      <label class="btn ghost">⬆️ Sicherung laden<input type="file" id="import" accept=".json,application/json" hidden></label>
+      <button class="btn ghost" id="share" hidden>📤 An anderes Gerät teilen</button>
+      <label class="btn ghost">🔀 Zusammenführen<input type="file" data-import="merge" accept=".json,.txt,application/json,text/plain" hidden></label>
+      <label class="btn ghost">♻️ Stand ersetzen<input type="file" data-import="replace" accept=".json,.txt,application/json,text/plain" hidden></label>
       <p class="muted" id="msg" role="status"></p></div>`;
   $('#newproject').onsubmit = e => {
     e.preventDefault();
@@ -45,7 +47,15 @@ function viewWorkshop() {
     location.hash = `#/projekt/${p.id}`;
   };
   $('#export').onclick = exportBackup;
-  $('#import').onchange = e => importBackup(e.target.files[0]);
+  // Teilen-Knopf nur, wenn das Gerät Dateien teilen kann (vor allem Handys).
+  const file = backupFile();
+  if (navigator.canShare?.({ files: [file] })) {
+    $('#share').hidden = false;
+    $('#share').onclick = () => navigator.share({ files: [backupFile()] }).catch(() => {});
+  }
+  $$('[data-import]').forEach(input => {
+    input.onchange = () => { importBackup(input.files[0], input.dataset.import); input.value = ''; };
+  });
 }
 
 function viewProject(p) {
@@ -59,6 +69,7 @@ function viewProject(p) {
     <div class="card"><strong>Notizen</strong><textarea id="note" rows="5" placeholder="Einfälle, Links, Stand der Dinge">${esc(p.note)}</textarea></div>
     <button class="btn ghost" id="remove">Projekt löschen</button>`;
   const redraw = () => {
+    p.updated = Date.now();
     const y = window.scrollY;
     save();
     renderTop();
@@ -84,7 +95,7 @@ function viewProject(p) {
     if (p.status === 2) p.status = 1;
     redraw();
   };
-  $('#note').oninput = e => { p.note = e.target.value; save(); };
+  $('#note').oninput = e => { p.note = e.target.value; p.updated = Date.now(); save(); };
   $('#remove').onclick = () => {
     if (!confirm(`Projekt „${p.name}“ wirklich löschen?`)) return;
     state.projects = state.projects.filter(x => x !== p);
@@ -128,7 +139,7 @@ function viewOwnEdit(o) {
     const cards = parseCards($('#cards').value);
     if (!title || !cards.length) { $('#msg').textContent = 'Es braucht einen Titel und mindestens eine Zeile mit „=“.'; return; }
     const target = o || { id: newId() };
-    Object.assign(target, { title, cards });
+    Object.assign(target, { title, cards, updated: Date.now() });
     if (!o) state.own.push(target);
     save();
     location.hash = `#/eigen/${target.id}`;
@@ -224,6 +235,11 @@ function answeredWrongAgain(key, ok) {
 }
 
 // ---------- Sicherung ----------
+// Als .txt-Typ, weil Handys JSON-Dateien oft nicht teilen; geladen wird beides.
+function backupFile() {
+  return new File([JSON.stringify(state)], `lern-app-sicherung-${day()}.txt`, { type: 'text/plain' });
+}
+
 function exportBackup() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
   const a = document.createElement('a');
@@ -249,23 +265,58 @@ function readBackup(text) {
   d.today.xp = Number(d.today.xp) || 0;
   d.projects = (Array.isArray(d.projects) ? d.projects : []).filter(p => isObj(p) && Array.isArray(p.steps)).map(p => ({
     id: String(p.id), name: String(p.name), kind: KINDS[p.kind] ? p.kind : 'other', status: STATUS[p.status] ? +p.status : 0,
-    note: String(p.note || ''), steps: p.steps.filter(isObj).map(s => ({ t: String(s.t), done: !!s.done })),
+    note: String(p.note || ''), updated: Number(p.updated) || 0, steps: p.steps.filter(isObj).map(s => ({ t: String(s.t), done: !!s.done })),
   }));
   d.own = (Array.isArray(d.own) ? d.own : []).filter(o => isObj(o) && Array.isArray(o.cards)).map(o => ({
-    id: String(o.id), title: String(o.title), lastDay: o.lastDay, cards: o.cards.filter(Array.isArray).map(c => [String(c[0]), String(c[1])]),
+    id: String(o.id), title: String(o.title), lastDay: o.lastDay, updated: Number(o.updated) || 0, cards: o.cards.filter(Array.isArray).map(c => [String(c[0]), String(c[1])]),
   }));
   return d;
 }
 
-function importBackup(file) {
+// Zwei Stände vereinen: von allem das Weiteste, bei Projekten und Lektionen die neuere Fassung.
+function mergeState(mine, other) {
+  const m = JSON.parse(JSON.stringify(mine));
+  const later = (other.lastDay || '') > (m.lastDay || '');
+  if (later) { m.streak = other.streak; m.lastDay = other.lastDay; }
+  else if (other.lastDay === m.lastDay) m.streak = Math.max(m.streak, other.streak);
+  for (const key of ['maxStreak', 'bonus', 'reviews']) m[key] = Math.max(m[key] || 0, other[key] || 0);
+  m.perfect = !!(m.perfect || other.perfect);
+  // Eine Lektion, die auf einer Seite fertig wiederholt ist, kommt nicht zurück.
+  const review = {};
+  for (const id of new Set([...Object.keys(m.review), ...Object.keys(other.review)])) {
+    const a = m.review[id], b = other.review[id];
+    if (a && b) review[id] = a.stage >= b.stage ? a : b;
+    else if (a ? !(id in other.best) : !(id in m.best)) review[id] = a || b;
+  }
+  m.review = review;
+  for (const [id, n] of Object.entries(other.best)) m.best[id] = Math.max(m.best[id] || 0, n);
+  for (const [key, w] of Object.entries(other.wrong)) if (!m.wrong[key] || w.n > m.wrong[key].n) m.wrong[key] = w;
+  for (const [id, note] of Object.entries(other.notes)) {
+    const own = m.notes[id];
+    if (!own || String(note).includes(own)) m.notes[id] = String(note);
+    else if (!own.includes(note)) m.notes[id] = `${own}\n${note}`;
+  }
+  for (const list of ['projects', 'own']) {
+    const byId = new Map(m[list].map(x => [x.id, x]));
+    for (const x of other[list]) if (!byId.has(x.id) || (x.updated || 0) > (byId.get(x.id).updated || 0)) byId.set(x.id, x);
+    m[list] = [...byId.values()];
+  }
+  Object.assign(m.sim, other.sim);
+  if (other.today.day === day() && (m.today.day !== day() || other.today.xp > m.today.xp)) m.today = other.today;
+  m.code = m.code || other.code;
+  return m;
+}
+
+function importBackup(file, mode) {
   if (!file) return;
   file.text().then(text => {
-    const data = readBackup(text);
-    if (!confirm('Den Stand auf diesem Gerät durch die Sicherung ersetzen?')) return;
+    let data = readBackup(text);
+    if (mode === 'merge') data = mergeState(state, data);
+    else if (!confirm('Den Stand auf diesem Gerät durch die Sicherung ersetzen?')) return;
     localStorage.setItem(STORE, JSON.stringify(data));
     state = load();
     renderTop();
     viewWorkshop();
-    $('#msg').textContent = 'Sicherung geladen.';
+    $('#msg').textContent = mode === 'merge' ? 'Zusammengeführt.' : 'Sicherung geladen.';
   }).catch(() => { $('#msg').textContent = 'Das ist keine Sicherung der Lern-App.'; });
 }
