@@ -243,7 +243,8 @@ function readBackup(text) {
   if (!isObj(d) || !isObj(d.best)) throw new Error('keine Sicherung');
   for (const key of ['streak', 'maxStreak', 'bonus', 'reviews']) d[key] = Number(d[key]) || 0;
   for (const key of Object.keys(d.best)) d.best[key] = Number(d.best[key]) || 0;
-  for (const key of ['review', 'notes', 'wrong']) if (!isObj(d[key])) d[key] = {};
+  for (const key of ['review', 'notes', 'wrong', 'sim']) if (!isObj(d[key])) d[key] = {};
+  d.code = isObj(d.code) ? { html: String(d.code.html || ''), css: String(d.code.css || ''), js: String(d.code.js || '') } : null;
   if (!isObj(d.today)) d.today = { day: null, xp: 0 };
   d.today.xp = Number(d.today.xp) || 0;
   d.projects = (Array.isArray(d.projects) ? d.projects : []).filter(p => isObj(p) && Array.isArray(p.steps)).map(p => ({

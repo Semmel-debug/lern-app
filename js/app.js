@@ -1,4 +1,4 @@
-const WORLDS = [WORLD_KI, WORLD_DAVINCI, ...TOOL_WORLDS, ...CREATIVE_WORLDS];
+const WORLDS = [WORLD_KI, WORLD_DAVINCI, ...TOOL_WORLDS, ...CREATIVE_WORLDS, ...MORE_WORLDS];
 const STORE = 'lernapp-v1';
 const PASS = 0.6;
 const HEARTS = 3;
@@ -20,7 +20,7 @@ function day(offset = 0) {
 }
 function load() {
   const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0,
-    projects: [], notes: {}, own: [], wrong: {} };
+    projects: [], notes: {}, own: [], wrong: {}, sim: {}, code: null };
   try { return { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; }
   catch { return empty; }
 }
@@ -108,6 +108,12 @@ function stagger() {
   $$('.pic svg > *').forEach((el, i) => { el.style.animationDelay = `${Math.min(i * .06, 1.4)}s`; });
 }
 
+// Übungswerkzeuge: [Welt, Adresse, Name]
+const TOOLS = [['davinci', '#/trainer', '⌨️ Shortcut-Trainer'], ['code', '#/spielplatz', '🧪 Code-Spielplatz'],
+  ['web', '#/spielplatz', '🧪 Code-Spielplatz'], ['foto', '#/blende', '📸 Foto-Simulator']];
+const toolLink = ([, href, name]) => `<a class="btn ghost" href="${href}">${name}</a>`;
+const allTools = () => TOOLS.filter(t => t[0] !== 'web').map(toolLink).join('');
+
 // ---------- Ansichten ----------
 function worldCard(w) {
   return `<a class="world" style="--c:${w.color}" href="#/welt/${w.id}">
@@ -136,7 +142,7 @@ function viewWorld(w) {
   const nowIndex = w.lessons.findIndex(l => !passed(l));
   const wave = [0, 55, 80, 55, 0, -55, -80, -55];
   $view.innerHTML = `<div class="banner" style="--c:${w.color}"><h1>${w.icon} ${w.name}</h1>${doneIn(w)} von ${w.lessons.length} geschafft</div>
-    ${w.id === 'davinci' ? '<a class="btn ghost" href="#/trainer">⌨️ Shortcut-Trainer</a>' : ''}
+    ${TOOLS.filter(t => t[0] === w.id).map(toolLink).join('')}
     <div class="path" style="--c:${w.color}">${w.lessons.map((l, i) => {
       const done = passed(l);
       const stars = done ? Math.max(1, Math.round((state.best[l.id] / total(l)) * 3)) : 0;
@@ -333,11 +339,11 @@ function viewReview() {
   ];
   if (!due.length) {
     $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">Heute ist nichts zu wiederholen. Jede Lektion und jede falsche Frage kommt höchstens zweimal wieder.</div></div>
-      <a class="btn ghost" href="#/trainer">⌨️ Shortcut-Trainer</a>`;
+      <h2>Werkzeuge</h2>${allTools()}`;
     return;
   }
   $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">${due.length === 1 ? 'Eine kurze Frage' : `${due.length} kurze Fragen`} von früher.</div></div>
-    <button class="btn" id="go">Start</button>`;
+    <button class="btn" id="go">Start</button><h2>Werkzeuge</h2>${allTools()}`;
   $('#go').onclick = () => {
     let index = 0, right = 0;
     const step = () => {
@@ -407,6 +413,8 @@ function route() {
   else if (page === 'eigen' && id === 'neu') { tab = 'werkstatt'; viewOwnEdit(); }
   else if (page === 'eigen' && state.own.some(o => o.id === id)) { tab = 'werkstatt'; viewOwn(state.own.find(o => o.id === id)); }
   else if (page === 'ueben') { tab = 'ueben'; viewReview(); }
+  else if (page === 'spielplatz') { tab = 'ueben'; viewPlayground(); }
+  else if (page === 'blende') { tab = 'ueben'; viewSimulator(); }
   else if (page === 'trainer') { tab = 'ueben'; viewTrainer(); }
   else if (page === 'abzeichen') { tab = 'abzeichen'; viewBadges(); }
   else viewStart();
