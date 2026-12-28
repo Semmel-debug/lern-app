@@ -24,4 +24,4 @@ const SHORTCUTS = [
 ];
 
 // Lektion-ID -> Video-Datei
-const CLIPS = {};
+const CLIPS = { dv1: 'clips/dv1.mp4', dv3: 'clips/dv3.mp4', dv7: 'clips/dv7.mp4', dv8: 'clips/dv8.mp4', dv9: 'clips/dv9.mp4' };
