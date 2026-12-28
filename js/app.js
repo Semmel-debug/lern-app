@@ -19,7 +19,8 @@ function day(offset = 0) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 function load() {
-  const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0 };
+  const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0,
+    projects: [], notes: {}, own: [], wrong: {} };
   try { return { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; }
   catch { return empty; }
 }
@@ -61,6 +62,7 @@ const BADGES = [
   ['🧠', 'Frisch im Kopf', '5 Wiederholungen', '#d6409f', () => state.reviews >= 5],
   ['🌍', 'Weltreise', 'In jeder Welt gelernt', '#30a46c', () => WORLDS.every(w => doneIn(w) > 0)],
   ['🎬', 'Cutter', 'Alle DaVinci-Lektionen', '#b8461c', () => doneIn(WORLD_DAVINCI) === WORLD_DAVINCI.lessons.length],
+  ['🛠️', 'Macher', 'Ein Projekt fertig', '#8b5e34', () => state.projects.some(p => p.status === 2)],
   ['👑', 'Alles geschafft', 'Alle Lektionen', '#c99a2e', () => doneTotal() === allLessons().length],
 ];
 const earned = () => BADGES.filter(b => b[4]()).map(b => b[1]);
@@ -117,7 +119,7 @@ function viewStart() {
   const last = WORLDS.find(w => w.id === state.lastWorld);
   const next = (last && last.lessons.find(l => !passed(l))) || allLessons().find(l => !passed(l));
   const world = next && WORLDS.find(w => w.lessons.includes(next));
-  const due = dueLessons().length;
+  const due = Math.min(6, dueLessons().length) + Math.min(6, dueWrong().length);
   const left = GOAL - todayXp();
   $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${left > 0 ? `Noch ${left} Punkte bis zum Tagesziel!` : 'Tagesziel geschafft. Stark!'}
       ${bar(todayXp(), GOAL, '#f26b38')}</div></div>
@@ -165,7 +167,13 @@ function viewLesson(w, l) {
     <div class="pic" style="--c:${w.color}">${l.pic}</div>
     <div class="card">${l.text.map(t => `<p>${esc(t)}</p>`).join('')}</div>
     <div class="card">🏡 <strong>Für zu Hause</strong><br>${esc(l.home)}</div>
+    <div class="card">✏️ <strong>Meine Notiz</strong><textarea id="note" rows="3" placeholder="Was willst du dir merken?">${esc(state.notes[l.id] || '')}</textarea></div>
     <button class="btn" id="go">Los geht’s!</button>`;
+  $('#note').oninput = e => {
+    if (e.target.value.trim()) state.notes[l.id] = e.target.value;
+    else delete state.notes[l.id];
+    save();
+  };
   stagger();
   $('#go').onclick = () => runLesson(w, l);
 }
@@ -264,6 +272,7 @@ function runLesson(w, l) {
     window.scrollTo(0, 0);
     ask(head(index, tasks.length, hearts), tasks[index], (ok, why) => {
       if (ok) right++; else hearts--;
+      if (!ok && l.quiz.includes(tasks[index])) rememberWrong(l, tasks[index]);
       index++;
       feedback(ok, why, step);
     });
@@ -308,13 +317,26 @@ function finish(w, l, right) {
 
 // ---------- Wiederholen ----------
 function viewReview() {
-  const due = dueLessons().slice(0, 6);
+  const wrong = dueWrong().slice(0, 6);
+  const due = [
+    ...wrong.map(w => ({ task: w.task, after: ok => answeredWrongAgain(w.key, ok) })),
+    ...dueLessons().slice(0, 6).map(l => ({
+      task: shuffle(l.quiz)[0],
+      after: () => {
+        const r = state.review[l.id];
+        r.stage++;
+        if (r.stage >= REVIEW_DAYS.length) delete state.review[l.id];
+        else r.due = day(REVIEW_DAYS[r.stage] - REVIEW_DAYS[r.stage - 1]);
+        save();
+      },
+    })),
+  ];
   if (!due.length) {
-    $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">Heute ist nichts zu wiederholen. Jede Lektion kommt nur zweimal wieder: nach 1 und nach 3 Tagen.</div></div>
+    $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">Heute ist nichts zu wiederholen. Jede Lektion und jede falsche Frage kommt höchstens zweimal wieder.</div></div>
       <a class="btn ghost" href="#/trainer">⌨️ Shortcut-Trainer</a>`;
     return;
   }
-  $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">${due.length} kurze Fragen aus früheren Lektionen.</div></div>
+  $view.innerHTML = `<h1>Üben</h1><div class="hero">${mascot()}<div class="bubble">${due.length === 1 ? 'Eine kurze Frage' : `${due.length} kurze Fragen`} von früher.</div></div>
     <button class="btn" id="go">Start</button>`;
   $('#go').onclick = () => {
     let index = 0, right = 0;
@@ -330,13 +352,9 @@ function viewReview() {
         $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${right} von ${due.length} gewusst. +${right * 5} Punkte</div></div><a class="btn" href="#/">Fertig</a>`;
         return;
       }
-      const l = due[index];
-      ask(head(index, due.length, null), shuffle(l.quiz)[0], (ok, why) => {
-        const r = state.review[l.id];
-        r.stage++;
-        if (r.stage >= REVIEW_DAYS.length) delete state.review[l.id];
-        else r.due = day(REVIEW_DAYS[r.stage] - REVIEW_DAYS[r.stage - 1]);
-        save();
+      const { task, after } = due[index];
+      ask(head(index, due.length, null), task, (ok, why) => {
+        after(ok);
         if (ok) right++;
         index++;
         feedback(ok, why, step);
@@ -384,6 +402,10 @@ function route() {
   if (page === 'lernen') { tab = 'lernen'; viewLearn(); }
   else if (page === 'welt' && world) { tab = 'lernen'; viewWorld(world); }
   else if (page === 'lektion' && lessonWorld) { tab = 'lernen'; viewLesson(lessonWorld, lessonWorld.lessons.find(l => l.id === id)); }
+  else if (page === 'werkstatt') { tab = 'werkstatt'; viewWorkshop(); }
+  else if (page === 'projekt' && state.projects.some(p => p.id === id)) { tab = 'werkstatt'; viewProject(state.projects.find(p => p.id === id)); }
+  else if (page === 'eigen' && id === 'neu') { tab = 'werkstatt'; viewOwnEdit(); }
+  else if (page === 'eigen' && state.own.some(o => o.id === id)) { tab = 'werkstatt'; viewOwn(state.own.find(o => o.id === id)); }
   else if (page === 'ueben') { tab = 'ueben'; viewReview(); }
   else if (page === 'trainer') { tab = 'ueben'; viewTrainer(); }
   else if (page === 'abzeichen') { tab = 'abzeichen'; viewBadges(); }

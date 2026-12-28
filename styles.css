@@ -115,4 +115,19 @@ p { margin-bottom: 10px; }
 #nav a.on { color: var(--purple); }
 #nav a.on span { transform: scale(1.25) translateY(-2px); }
 
+input:not([type=checkbox]):not([type=file]), select, textarea { display: block; width: 100%; font: inherit; color: inherit; background: var(--bg);
+  border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+textarea { resize: vertical; }
+input:focus, select:focus, textarea:focus { outline: 3px solid var(--purple); outline-offset: 1px; }
+input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--green); vertical-align: -5px; }
+label.btn { cursor: pointer; }
+.emoji { font-size: 30px; }
+.chips { display: flex; gap: 8px; margin-bottom: 14px; }
+.chip { flex: 1; border: 2px solid var(--line); border-radius: 99px; padding: 8px 14px; background: var(--card); font-weight: 800; }
+.chip.on { background: var(--purple); border-color: var(--purple); color: #fff; }
+#addstep .chip { flex: none; }
+.task { padding: 7px 0; overflow-wrap: anywhere; }
+.task input:checked + span { text-decoration: line-through; color: var(--muted); }
+.x { border: 0; background: none; color: var(--muted); padding: 4px 8px; }
+h1, .card { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } #confetti { display: none; } }
