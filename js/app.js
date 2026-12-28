@@ -20,12 +20,13 @@ function day(offset = 0) {
 }
 function load() {
   const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0,
-    projects: [], notes: {}, own: [], wrong: {}, sim: {}, code: null };
+    projects: [], notes: {}, own: [], wrong: {}, sim: {}, code: null,
+    tests: {}, log: {}, deleted: {}, noteAt: {}, reviewDone: {}, seenWeek: '', codeAt: 0 };
   try { return { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; }
   catch { return empty; }
 }
 let state = load();
-const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+const save = () => { localStorage.setItem(STORE, JSON.stringify(state)); scheduleSync(); };
 
 const allLessons = () => WORLDS.flatMap(w => w.lessons);
 const total = l => l.quiz.length + (l.play ? 1 : 0);
@@ -41,6 +42,12 @@ const dueLessons = () => allLessons().filter(l => state.review[l.id] && state.re
 function addXp(n) {
   if (n <= 0) return;
   state.today = { day: day(), xp: todayXp() + n };
+  logToday().xp += n;
+}
+// Tagebuch für den Wochenrückblick; älter als zwei Monate fliegt raus.
+function logToday() {
+  for (const d of Object.keys(state.log)) if (d < day(-60)) delete state.log[d];
+  return (state.log[day()] ||= { xp: 0, lessons: [] });
 }
 function keepStreak() {
   if (state.lastDay === day()) return;
@@ -117,7 +124,7 @@ const allTools = () => TOOLS.filter(t => t[0] !== 'web').map(toolLink).join('');
 // ---------- Ansichten ----------
 function worldCard(w) {
   return `<a class="world" style="--c:${w.color}" href="#/welt/${w.id}">
-    <span class="big">${w.icon}</span>${w.name}<br><small>${doneIn(w)} / ${w.lessons.length}</small>${bar(doneIn(w), w.lessons.length)}</a>`;
+    <span class="big">${w.icon}</span>${w.name}<br><small>Level ${worldLevel(w)}/${unitsOf(w).length} · ${doneIn(w)}/${w.lessons.length}</small>${bar(doneIn(w), w.lessons.length)}</a>`;
 }
 
 function viewStart() {
@@ -130,7 +137,9 @@ function viewStart() {
   $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${left > 0 ? `Noch ${left} Punkte bis zum Tagesziel!` : 'Tagesziel geschafft. Stark!'}
       ${bar(todayXp(), GOAL, '#f26b38')}</div></div>
     ${next ? `<a class="btn orange" href="#/lektion/${next.id}">▶ Weiter: ${esc(next.title)}<br><small>${world.name}</small></a>` : ''}
+    ${weekCard()}
     ${due ? `<a class="btn" href="#/ueben">🔁 Kurz wiederholen (${due})</a>` : ''}
+    <a class="btn ghost" href="#/kann">💪 Das kann ich (${doneTotal()} von ${allLessons().length})</a>
     <h2>Lernwelten</h2><div class="worlds">${WORLDS.map(worldCard).join('')}</div>`;
 }
 
@@ -138,24 +147,10 @@ function viewLearn() {
   $view.innerHTML = `<h1>Lernwelten</h1><div class="worlds">${WORLDS.map(worldCard).join('')}</div>`;
 }
 
-function viewWorld(w) {
-  const nowIndex = w.lessons.findIndex(l => !passed(l));
-  const wave = [0, 55, 80, 55, 0, -55, -80, -55];
-  $view.innerHTML = `<div class="banner" style="--c:${w.color}"><h1>${w.icon} ${w.name}</h1>${doneIn(w)} von ${w.lessons.length} geschafft</div>
-    ${TOOLS.filter(t => t[0] === w.id).map(toolLink).join('')}
-    <div class="path" style="--c:${w.color}">${w.lessons.map((l, i) => {
-      const done = passed(l);
-      const stars = done ? Math.max(1, Math.round((state.best[l.id] / total(l)) * 3)) : 0;
-      return `<a class="step" style="--x:${wave[i % 8]}px" href="#/lektion/${l.id}">
-        <span class="node ${done ? 'done' : i === nowIndex ? 'now' : ''}">${done ? '✓' : i === nowIndex ? '▶' : i + 1}</span>
-        ${done ? `<span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>` : ''}
-        <small>${esc(l.title)}</small></a>`;
-    }).join('')}</div>`;
-}
-
 function viewBadges() {
   const have = earned();
   $view.innerHTML = `<h1>Deine Erfolge</h1>
+    <a class="btn" href="#/kann">💪 Das kann ich</a><a class="btn ghost" href="#/woche/0">📅 Wochenrückblick</a><p></p>
     <div class="card">Level ${level()} · ${points()} Punkte${bar(points() % 200, 200, '#6a5ae0')}<span class="muted">Noch ${200 - (points() % 200)} bis Level ${level() + 1}</span></div>
     <p class="muted">${have.length} von ${BADGES.length} Abzeichen · ${doneTotal()} von ${allLessons().length} Lektionen</p>
     <div class="badges">${BADGES.map(([icon, name, desc, color]) => `
@@ -184,6 +179,7 @@ function viewLesson(w, l) {
   $('#note').oninput = e => {
     if (e.target.value.trim()) state.notes[l.id] = e.target.value;
     else delete state.notes[l.id];
+    state.noteAt[l.id] = Date.now();
     save();
   };
   stagger();
@@ -309,7 +305,10 @@ function finish(w, l, right) {
   if (right === total(l)) state.perfect = true;
   if (ok) {
     keepStreak();
-    if (!wasPassed) state.review[l.id] = { stage: 0, due: day(REVIEW_DAYS[0]) };
+    if (!wasPassed) {
+      state.review[l.id] = { stage: 0, due: day(REVIEW_DAYS[0]) };
+      logToday().lessons.push(l.id);
+    }
   }
   addXp(points() - oldPoints);
   save();
@@ -339,7 +338,7 @@ function viewReview() {
       after: () => {
         const r = state.review[l.id];
         r.stage++;
-        if (r.stage >= REVIEW_DAYS.length) delete state.review[l.id];
+        if (r.stage >= REVIEW_DAYS.length) { delete state.review[l.id]; state.reviewDone[l.id] = true; }
         else r.due = day(REVIEW_DAYS[r.stage] - REVIEW_DAYS[r.stage - 1]);
         save();
       },
@@ -420,6 +419,9 @@ function route() {
   else if (page === 'projekt' && state.projects.some(p => p.id === id)) { tab = 'werkstatt'; viewProject(state.projects.find(p => p.id === id)); }
   else if (page === 'eigen' && id === 'neu') { tab = 'werkstatt'; viewOwnEdit(); }
   else if (page === 'eigen' && state.own.some(o => o.id === id)) { tab = 'werkstatt'; viewOwn(state.own.find(o => o.id === id)); }
+  else if (page === 'kann') { tab = 'abzeichen'; viewCan(); }
+  else if (page === 'woche') { tab = 'abzeichen'; viewWeek(id === '1' ? 1 : 0); }
+  else if (page === 'pruefung' && world && unitsOf(world)[location.hash.split('/')[3]]) { tab = 'lernen'; viewTest(world, +location.hash.split('/')[3]); }
   else if (page === 'ueben') { tab = 'ueben'; viewReview(); }
   else if (page === 'spielplatz') { tab = 'ueben'; viewPlayground(); }
   else if (page === 'blende') { tab = 'ueben'; viewSimulator(); }
@@ -432,5 +434,6 @@ function route() {
 
 window.addEventListener('hashchange', route);
 route();
+syncNow();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

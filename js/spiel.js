@@ -46,12 +46,13 @@ function viewPlayground() {
     $('#output').textContent = '';
     $('#preview').srcdoc = previewDoc(code);
   };
-  $$('[data-code]').forEach(t => { t.oninput = () => { code[t.dataset.code] = t.value; state.code = code; save(); }; });
+  $$('[data-code]').forEach(t => { t.oninput = () => { code[t.dataset.code] = t.value; state.code = code; state.codeAt = Date.now(); save(); }; });
   $$('[data-example]').forEach(b => {
     b.onclick = () => {
       const mine = state.code && !Object.values(EXAMPLES).some(x => ['html', 'css', 'js'].every(k => x[k] === state.code[k]));
       if (mine && !confirm('Dein Code wird durch das Beispiel ersetzt. Weiter?')) return;
       state.code = { ...EXAMPLES[b.dataset.example] };
+      state.codeAt = Date.now();
       save();
       viewPlayground();
     };

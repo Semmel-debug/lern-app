@@ -139,4 +139,11 @@ input[type=range] { width: 100%; accent-color: var(--purple); margin: 8px 0 14px
 [data-goal] .chip { flex: none; margin-top: 8px; }
 summary { cursor: pointer; }
 [hidden] { display: none !important; }
+.level { align-self: stretch; text-align: center; font-weight: 900; background: var(--card); border: 2px solid var(--line); border-radius: 14px; padding: 6px; margin: 8px 0 14px; }
+.level.done { border-color: #f5b400; background: #fff3cc; }
+a.chip { text-align: center; }
+.week { display: flex; align-items: flex-end; gap: 6px; }
+.week div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
+.week i { display: block; width: 100%; min-height: 4px; border-radius: 6px; background: var(--purple); }
+.week i.goal { background: var(--green); }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } #confetti { display: none; } }

@@ -30,22 +30,24 @@ function viewWorkshop() {
     ${state.own.map(o => `<a class="card" href="#/eigen/${esc(o.id)}">📝 ${esc(o.title)}<br><span class="muted">${o.cards.length} Karten</span></a>`).join('')}
     <a class="btn ghost" href="#/eigen/neu">＋ Eigene Lektion anlegen</a>
     <h2>Sicherung und Abgleich</h2>
-    <div class="card"><p class="muted">Dein Fortschritt liegt nur auf diesem Gerät. Für den Abgleich: hier speichern oder teilen, auf dem anderen Gerät „Zusammenführen“.</p>
+    ${syncCard()}
+    <div class="card"><p class="muted">Oder von Hand: hier speichern oder teilen, auf dem anderen Gerät „Zusammenführen“.</p>
       <button class="btn ghost" id="export">⬇️ Sicherung speichern</button>
       <button class="btn ghost" id="share" hidden>📤 An anderes Gerät teilen</button>
       <label class="btn ghost">🔀 Zusammenführen<input type="file" data-import="merge" accept=".json,.txt,application/json,text/plain" hidden></label>
-      <label class="btn ghost">♻️ Stand ersetzen<input type="file" data-import="replace" accept=".json,.txt,application/json,text/plain" hidden></label>
+      <label class="btn ghost" ${token() ? 'hidden' : ''}>♻️ Stand ersetzen<input type="file" data-import="replace" accept=".json,.txt,application/json,text/plain" hidden></label>
       <p class="muted" id="msg" role="status"></p></div>`;
   $('#newproject').onsubmit = e => {
     e.preventDefault();
     const name = $('#pname').value.trim();
     if (!name) return;
     const kind = $('#pkind').value;
-    const p = { id: newId(), name, kind, status: 0, note: '', steps: TEMPLATES[kind].map(t => ({ t, done: false })) };
+    const p = { id: newId(), name, kind, status: 0, note: '', updated: Date.now(), steps: TEMPLATES[kind].map(t => ({ t, done: false })) };
     state.projects.push(p);
     save();
     location.hash = `#/projekt/${p.id}`;
   };
+  bindSyncCard();
   $('#export').onclick = exportBackup;
   // Teilen-Knopf nur, wenn das Gerät Dateien teilen kann (vor allem Handys).
   const file = backupFile();
@@ -98,7 +100,8 @@ function viewProject(p) {
   $('#note').oninput = e => { p.note = e.target.value; p.updated = Date.now(); save(); };
   $('#remove').onclick = () => {
     if (!confirm(`Projekt „${p.name}“ wirklich löschen?`)) return;
-    state.projects = state.projects.filter(x => x !== p);
+    state.projects = state.projects.filter(x => x.id !== p.id);
+    state.deleted[p.id] = Date.now();
     save();
     location.hash = '#/werkstatt';
   };
@@ -166,7 +169,8 @@ function viewOwn(o) {
   $('#edit').onclick = () => viewOwnEdit(o);
   $('#remove').onclick = () => {
     if (!confirm(`Lektion „${o.title}“ wirklich löschen?`)) return;
-    state.own = state.own.filter(x => x !== o);
+    state.own = state.own.filter(x => x.id !== o.id);
+    state.deleted[o.id] = Date.now();
     save();
     location.hash = '#/werkstatt';
   };
@@ -213,7 +217,7 @@ function runOwn(o) {
 
 // ---------- Falsche Fragen: kommen höchstens zweimal wieder ----------
 function rememberWrong(lesson, question) {
-  state.wrong[`${lesson.id}:${lesson.quiz.indexOf(question)}`] = { n: 0, due: day(1) };
+  state.wrong[`${lesson.id}:${lesson.quiz.indexOf(question)}`] = { n: 0, due: day(1), at: Date.now() };
   save();
 }
 
@@ -229,7 +233,7 @@ function dueWrong() {
 function answeredWrongAgain(key, ok) {
   const w = state.wrong[key];
   if (!w) return;
-  if (ok || ++w.n >= 2) delete state.wrong[key];
+  if (ok || ++w.n >= 2) { delete state.wrong[key]; state.deleted[`w:${key}`] = Date.now(); }
   else w.due = day(2);
   save();
 }
@@ -259,7 +263,10 @@ function readBackup(text) {
   if (!isObj(d) || !isObj(d.best)) throw new Error('keine Sicherung');
   for (const key of ['streak', 'maxStreak', 'bonus', 'reviews']) d[key] = Number(d[key]) || 0;
   for (const key of Object.keys(d.best)) d.best[key] = Number(d.best[key]) || 0;
-  for (const key of ['review', 'notes', 'wrong', 'sim']) if (!isObj(d[key])) d[key] = {};
+  for (const key of ['review', 'notes', 'wrong', 'sim', 'tests', 'log', 'deleted', 'noteAt', 'reviewDone']) if (!isObj(d[key])) d[key] = {};
+  for (const [date, e] of Object.entries(d.log)) d.log[date] = { xp: Number(e?.xp) || 0, lessons: Array.isArray(e?.lessons) ? e.lessons.map(String) : [] };
+  d.codeAt = Number(d.codeAt) || 0;
+  d.seenWeek = String(d.seenWeek || '');
   d.code = isObj(d.code) ? { html: String(d.code.html || ''), css: String(d.code.css || ''), js: String(d.code.js || '') } : null;
   if (!isObj(d.today)) d.today = { day: null, xp: 0 };
   d.today.xp = Number(d.today.xp) || 0;
@@ -285,25 +292,41 @@ function mergeState(mine, other) {
   const review = {};
   for (const id of new Set([...Object.keys(m.review), ...Object.keys(other.review)])) {
     const a = m.review[id], b = other.review[id];
-    if (a && b) review[id] = a.stage >= b.stage ? a : b;
-    else if (a ? !(id in other.best) : !(id in m.best)) review[id] = a || b;
+    if (m.reviewDone[id] || other.reviewDone[id]) continue;
+    review[id] = a && b ? (a.stage >= b.stage ? a : b) : a || b;
   }
   m.review = review;
   for (const [id, n] of Object.entries(other.best)) m.best[id] = Math.max(m.best[id] || 0, n);
   for (const [key, w] of Object.entries(other.wrong)) if (!m.wrong[key] || w.n > m.wrong[key].n) m.wrong[key] = w;
-  for (const [id, note] of Object.entries(other.notes)) {
-    const own = m.notes[id];
-    if (!own || String(note).includes(own)) m.notes[id] = String(note);
-    else if (!own.includes(note)) m.notes[id] = `${own}\n${note}`;
+  // Notizen: die neuere Fassung gewinnt (auch Löschen). Ohne Zeitstempel werden beide behalten.
+  for (const id of new Set([...Object.keys(other.notes), ...Object.keys(other.noteAt)])) {
+    const mineAt = m.noteAt[id] || 0, theirAt = other.noteAt[id] || 0;
+    const own = m.notes[id], note = other.notes[id];
+    if (theirAt > mineAt) {
+      if (note) m.notes[id] = String(note); else delete m.notes[id];
+      m.noteAt[id] = theirAt;
+    } else if (!theirAt && !mineAt && note) {
+      if (!own || String(note).includes(own)) m.notes[id] = String(note);
+      else if (!own.includes(note)) m.notes[id] = `${own}\n${note}`;
+    }
   }
+  for (const [id, at] of Object.entries(other.deleted)) m.deleted[id] = Math.max(m.deleted[id] || 0, at);
+  for (const [key, w] of Object.entries(m.wrong)) if ((m.deleted[`w:${key}`] || 0) >= (w.at || 1)) delete m.wrong[key];
   for (const list of ['projects', 'own']) {
     const byId = new Map(m[list].map(x => [x.id, x]));
     for (const x of other[list]) if (!byId.has(x.id) || (x.updated || 0) > (byId.get(x.id).updated || 0)) byId.set(x.id, x);
-    m[list] = [...byId.values()];
+    m[list] = [...byId.values()].filter(x => !(m.deleted[x.id] >= (x.updated || 0)));
   }
   Object.assign(m.sim, other.sim);
+  Object.assign(m.tests, other.tests);
+  Object.assign(m.reviewDone, other.reviewDone);
+  for (const [date, e] of Object.entries(other.log)) {
+    const mine = m.log[date] || { xp: 0, lessons: [] };
+    m.log[date] = { xp: Math.max(mine.xp, e.xp), lessons: [...new Set([...mine.lessons, ...e.lessons])] };
+  }
+  if ((other.seenWeek || '') > (m.seenWeek || '')) m.seenWeek = other.seenWeek;
   if (other.today.day === day() && (m.today.day !== day() || other.today.xp > m.today.xp)) m.today = other.today;
-  m.code = m.code || other.code;
+  if (!m.code || other.codeAt > m.codeAt) { m.code = other.code || m.code; m.codeAt = Math.max(m.codeAt, other.codeAt); }
   return m;
 }
 
