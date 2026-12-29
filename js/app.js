@@ -2,7 +2,6 @@ const WORLDS = [WORLD_KI, WORLD_DAVINCI, ...TOOL_WORLDS, ...CREATIVE_WORLDS, ...
 const STORE = 'lernapp-v1';
 const PASS = 0.6;
 const HEARTS = 3;
-const GOAL = 50;                 // Punkte pro Tag
 const REVIEW_DAYS = [1, 3];      // Wiederholung höchstens zweimal, danach nie wieder
 
 const $view = document.getElementById('view');
@@ -21,10 +20,14 @@ function day(offset = 0) {
 function load() {
   const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0,
     projects: [], notes: {}, own: [], wrong: {}, sim: {}, code: null,
-    tests: {}, log: {}, deleted: {}, noteAt: {}, reviewDone: {}, seenWeek: '', codeAt: 0 };
-  try { return { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; }
-  catch { return empty; }
+    tests: {}, log: {}, deleted: {}, noteAt: {}, reviewDone: {}, seenWeek: '', codeAt: 0,
+    settings: null, settingsAt: 0 };
+  let data = empty;
+  try { data = { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; } catch {}
+  data.settings = cleanSettings(data.settings);
+  return data;
 }
+addMoreLessons(WORLDS);
 let state = load();
 const save = () => { localStorage.setItem(STORE, JSON.stringify(state)); scheduleSync(); };
 
@@ -37,7 +40,7 @@ const doneIn = w => w.lessons.filter(passed).length;
 const doneTotal = () => allLessons().filter(passed).length;
 const todayXp = () => (state.today.day === day() ? state.today.xp : 0);
 const currentStreak = () => (state.lastDay === day() || state.lastDay === day(-1) ? state.streak : 0);
-const dueLessons = () => allLessons().filter(l => state.review[l.id] && state.review[l.id].due <= day());
+const dueLessons = () => (cfg().review ? allLessons().filter(l => state.review[l.id] && state.review[l.id].due <= day()) : []);
 
 function addXp(n) {
   if (n <= 0) return;
@@ -67,7 +70,7 @@ const BADGES = [
   ['💯', '500 Punkte', '500 Punkte', '#12a594', () => points() >= 500],
   ['💎', '2000 Punkte', '2000 Punkte', '#0ea5e9', () => points() >= 2000],
   ['🧠', 'Frisch im Kopf', '5 Wiederholungen', '#d6409f', () => state.reviews >= 5],
-  ['🌍', 'Weltreise', 'In jeder Welt gelernt', '#30a46c', () => WORLDS.every(w => doneIn(w) > 0)],
+  ['🌍', 'Weltreise', 'In jeder Welt gelernt', '#30a46c', () => activeWorlds().every(w => doneIn(w) > 0)],
   ['🎬', 'Cutter', 'Alle DaVinci-Lektionen', '#b8461c', () => doneIn(WORLD_DAVINCI) === WORLD_DAVINCI.lessons.length],
   ['🛠️', 'Macher', 'Ein Projekt fertig', '#8b5e34', () => state.projects.some(p => p.status === 2)],
   ['👑', 'Alles geschafft', 'Alle Lektionen', '#c99a2e', () => doneTotal() === allLessons().length],
@@ -129,22 +132,23 @@ function worldCard(w) {
 
 function viewStart() {
   // Weiter in der zuletzt besuchten Welt, sonst die erste offene Lektion.
-  const last = WORLDS.find(w => w.id === state.lastWorld);
-  const next = (last && last.lessons.find(l => !passed(l))) || allLessons().find(l => !passed(l));
-  const world = next && WORLDS.find(w => w.lessons.includes(next));
+  if (!cfg().onboarded) return viewWelcome();
+  const last = activeWorlds().find(w => w.id === state.lastWorld);
+  const world = last && openLessons(last).length ? last : activeWorlds().find(w => openLessons(w).length);
+  const next = world && openLessons(world)[0];
   const due = Math.min(6, dueLessons().length) + Math.min(6, dueWrong().length);
-  const left = GOAL - todayXp();
-  $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${left > 0 ? `Noch ${left} Punkte bis zum Tagesziel!` : 'Tagesziel geschafft. Stark!'}
-      ${bar(todayXp(), GOAL, '#f26b38')}</div></div>
+  const left = cfg().goal - todayXp();
+  $view.innerHTML = `<div class="hero">${mascot()}<div class="bubble">${left > 0 ? `${cfg().name ? `${esc(cfg().name)}, noch` : 'Noch'} ${left} Punkte bis zum Tagesziel!` : 'Tagesziel geschafft. Stark!'}
+      ${bar(todayXp(), cfg().goal, '#f26b38')}</div></div>
     ${next ? `<a class="btn orange" href="#/lektion/${next.id}">▶ Weiter: ${esc(next.title)}<br><small>${world.name}</small></a>` : ''}
     ${weekCard()}
     ${due ? `<a class="btn" href="#/ueben">🔁 Kurz wiederholen (${due})</a>` : ''}
     <a class="btn ghost" href="#/kann">💪 Das kann ich (${doneTotal()} von ${allLessons().length})</a>
-    <h2>Lernwelten</h2><div class="worlds">${WORLDS.map(worldCard).join('')}</div>`;
+    <h2>Lernwelten</h2><div class="worlds">${activeWorlds().map(worldCard).join('')}</div>`;
 }
 
 function viewLearn() {
-  $view.innerHTML = `<h1>Lernwelten</h1><div class="worlds">${WORLDS.map(worldCard).join('')}</div>`;
+  $view.innerHTML = `<h1>Lernwelten</h1><div class="worlds">${activeWorlds().map(worldCard).join('')}</div>`;
 }
 
 function viewBadges() {
@@ -183,6 +187,7 @@ function viewLesson(w, l) {
     save();
   };
   stagger();
+  freezeMedia();
   $('#go').onclick = () => runLesson(w, l);
 }
 
@@ -191,10 +196,11 @@ const tutorPrompt = (w, l, question) => `Ich lerne gerade „${l.title}“ (${w.
 // ---------- Aufgaben ----------
 function head(done, count, hearts) {
   return `<div class="quizhead"><a href="#/" aria-label="Abbrechen">✕</a>${bar(done, count)}
-    ${hearts == null ? '' : `<span class="hearts">${'❤'.repeat(hearts)}${'♡'.repeat(HEARTS - hearts)}</span>`}</div>`;
+    ${hearts == null || !cfg().hearts ? '' : `<span class="hearts">${'❤'.repeat(hearts)}${'♡'.repeat(HEARTS - hearts)}</span>`}</div>`;
 }
 
 function feedback(ok, why, next) {
+  signal(ok);
   const box = $('#after');
   box.innerHTML = `<div class="hero">${mascot(ok ? 'happy' : 'sad')}<div class="bubble feedback ${ok ? 'ok' : 'no'}">
     <strong>${ok ? ['Richtig!', 'Sauber!', 'Genau!', 'Stark!'][Math.floor(Math.random() * 4)] : 'Fast!'}</strong> ${esc(why)}</div></div>
@@ -281,7 +287,7 @@ function runLesson(w, l) {
     if (index === tasks.length) return finish(w, l, right);
     window.scrollTo(0, 0);
     ask(head(index, tasks.length, hearts), tasks[index], (ok, why) => {
-      if (ok) right++; else hearts--;
+      if (ok) right++; else if (cfg().hearts) hearts--;
       if (!ok && l.quiz.includes(tasks[index])) rememberWrong(l, tasks[index]);
       index++;
       feedback(ok, why, step);
@@ -419,20 +425,24 @@ function route() {
   else if (page === 'projekt' && state.projects.some(p => p.id === id)) { tab = 'werkstatt'; viewProject(state.projects.find(p => p.id === id)); }
   else if (page === 'eigen' && id === 'neu') { tab = 'werkstatt'; viewOwnEdit(); }
   else if (page === 'eigen' && state.own.some(o => o.id === id)) { tab = 'werkstatt'; viewOwn(state.own.find(o => o.id === id)); }
-  else if (page === 'kann') { tab = 'abzeichen'; viewCan(); }
-  else if (page === 'woche') { tab = 'abzeichen'; viewWeek(id === '1' ? 1 : 0); }
+  else if (page === 'kann') { tab = 'profil'; viewCan(); }
+  else if (page === 'profil') { tab = 'profil'; viewProfile(); }
+  else if (page === 'einstellungen') { tab = 'profil'; viewSettings(); }
+  else if (page === 'woche') { tab = 'profil'; viewWeek(id === '1' ? 1 : 0); }
   else if (page === 'pruefung' && world && unitsOf(world)[location.hash.split('/')[3]]) { tab = 'lernen'; viewTest(world, +location.hash.split('/')[3]); }
   else if (page === 'ueben') { tab = 'ueben'; viewReview(); }
   else if (page === 'spielplatz') { tab = 'ueben'; viewPlayground(); }
   else if (page === 'blende') { tab = 'ueben'; viewSimulator(); }
   else if (page === 'trainer') { tab = 'ueben'; viewTrainer(); }
-  else if (page === 'abzeichen') { tab = 'abzeichen'; viewBadges(); }
+  else if (page === 'abzeichen') { tab = 'profil'; viewBadges(); }
   else viewStart();
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', route);
+migrateTests();
+applySettings();
 route();
 syncNow();
 

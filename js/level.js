@@ -16,22 +16,45 @@ const CAN = {
   web: ['herausfinden, was ein Kunde braucht', 'eine Startseite sinnvoll aufbauen', 'Domain und Hosting erklären', 'eine Seite auffindbar machen', 'an Impressum, Datenschutz und Bildrechte denken', 'ein Angebot schreiben und die Seite übergeben'],
 };
 const canDo = l => {
+  if (l.can) return l.can;
   const w = WORLDS.find(x => x.lessons.includes(l));
   return CAN[w.id]?.[w.lessons.indexOf(l)] || l.title;
 };
 
-// ---------- Level: je 3 Lektionen und eine Prüfung ----------
+// ---------- Level: je 2 Lektionen und eine Prüfung ----------
 function unitsOf(w) {
   const units = [];
-  for (let i = 0; i < w.lessons.length; i += 3) units.push(w.lessons.slice(i, i + 3));
-  if (units.length > 1 && units.at(-1).length === 1) units.at(-2).push(...units.pop());
+  for (const tier of [1, 2, 3]) {
+    const list = w.lessons.filter(l => tierOf(l) === tier);
+    const own = [];
+    for (let i = 0; i < list.length; i += 2) own.push(list.slice(i, i + 2));
+    if (own.length > 1 && own.at(-1).length === 1) own.at(-2).push(...own.pop());
+    units.push(...own);
+  }
   return units;
 }
-const unitDone = (w, i) => !!state.tests[`${w.id}:${i}`] && unitsOf(w)[i].every(passed);
+const testKey = (w, unit) => `${w.id}/${unit[0].id}`;
+// Ein Level zählt mit bestandener Prüfung, oder wenn es unter dem eigenen Startniveau liegt.
+const unitDone = (w, i) => {
+  const unit = unitsOf(w)[i];
+  return skipped(w, unit[0]) || (!!state.tests[testKey(w, unit)] && unit.every(passed));
+};
 const worldLevel = w => unitsOf(w).filter((u, i) => unitDone(w, i)).length;
 
+// Prüfungen aus der alten Einteilung (je 3 Lektionen) übernehmen.
+function migrateTests() {
+  for (const key of Object.keys(state.tests)) {
+    const [, id, n] = key.match(/^(\w+):(\d+)$/) || [];
+    const w = WORLDS.find(x => x.id === id);
+    if (!w) continue;
+    const old = w.lessons.filter(l => tierOf(l) === 1).slice(n * 3, n * 3 + 3);
+    for (const unit of unitsOf(w)) if (old.includes(unit[0]) && unit.every(passed)) state.tests[testKey(w, unit)] = true;
+    delete state.tests[key];
+  }
+}
+
 function viewWorld(w) {
-  const nowId = w.lessons.find(l => !passed(l))?.id;
+  const nowId = openLessons(w)[0]?.id;
   const wave = [0, 55, 80, 55, 0, -55, -80, -55];
   let n = 0;
   const step = (href, cls, inside, label, extra = '') => `<a class="step" style="--x:${wave[n++ % 8]}px" href="${href}">
@@ -39,9 +62,14 @@ function viewWorld(w) {
   const units = unitsOf(w);
   $view.innerHTML = `<div class="banner" style="--c:${w.color}"><h1>${w.icon} ${w.name}</h1>Level ${worldLevel(w)} von ${units.length} geschafft · ${doneIn(w)} von ${w.lessons.length} Lektionen</div>
     ${TOOLS.filter(t => t[0] === w.id).map(toolLink).join('')}
+    <label class="row card setting"><span class="grow">Dein Niveau</span>${tierSelect(w)}</label>
     <div class="path" style="--c:${w.color}">${units.map((unit, u) => {
+      const tier = tierOf(unit[0]);
+      const title = !u || tierOf(units[u - 1][0]) !== tier ? `<h2>${TIERS[tier]}${skipped(w, unit[0]) ? ' · kannst du schon' : ''}</h2>` : '';
+      // Übersprungene Level bleiben als kleine Liste erreichbar.
+      if (skipped(w, unit[0])) return `${title}<p class="muted">${unit.map(l => `<a href="#/lektion/${l.id}">${esc(l.title)}</a>`).join(' · ')}</p>`;
       const ready = unit.every(passed);
-      return `<div class="level ${unitDone(w, u) ? 'done' : ''}">${unitDone(w, u) ? '👑' : '⭐'} Level ${u + 1}</div>` +
+      return `${title}<div class="level ${unitDone(w, u) ? 'done' : ''}">${unitDone(w, u) ? '👑' : '⭐'} Level ${u + 1}</div>` +
         unit.map(l => {
           const done = passed(l);
           const stars = done ? Math.max(1, Math.round((state.best[l.id] / total(l)) * 3)) : 0;
@@ -50,6 +78,7 @@ function viewWorld(w) {
         }).join('') +
         step(`#/pruefung/${w.id}/${u}`, unitDone(w, u) ? 'done' : ready ? 'now' : '', unitDone(w, u) ? '👑' : ready ? '🏁' : '🔒', `Prüfung Level ${u + 1}`);
     }).join('')}</div>`;
+  $('[data-start]').onchange = e => { setCfg({ start: { ...cfg().start, [w.id]: +e.target.value } }); viewWorld(w); };
 }
 
 function viewTest(w, u) {
@@ -77,7 +106,7 @@ function viewTest(w, u) {
       }
       const ok = right >= need;
       if (ok) {
-        state.tests[`${w.id}:${u}`] = true;
+        state.tests[testKey(w, unit)] = true;
         state.bonus += 20;
         addXp(20);
         keepStreak();
@@ -97,8 +126,8 @@ function viewTest(w, u) {
 function viewCan() {
   $view.innerHTML = `<h1>Das kann ich</h1>
     <div class="card">${doneTotal()} von ${allLessons().length} Fähigkeiten${bar(doneTotal(), allLessons().length)}</div>
-    ${WORLDS.map(w => `<details class="card" ${doneIn(w) ? 'open' : ''}><summary><strong>${w.icon} ${w.name}</strong> · Level ${worldLevel(w)}/${unitsOf(w).length} · ${doneIn(w)}/${w.lessons.length}${bar(doneIn(w), w.lessons.length, w.color)}</summary>
-      ${w.lessons.map(l => passed(l) ? `<p>✓ Ich kann ${esc(canDo(l))}.</p>` : `<p class="muted">○ <a href="#/lektion/${l.id}">${esc(canDo(l))}</a></p>`).join('')}</details>`).join('')}`;
+    ${activeWorlds().map(w => `<details class="card" ${doneIn(w) ? 'open' : ''}><summary><strong>${w.icon} ${w.name}</strong> · Level ${worldLevel(w)}/${unitsOf(w).length} · ${doneIn(w)}/${w.lessons.length}${bar(doneIn(w), w.lessons.length, w.color)}</summary>
+      ${w.lessons.map(l => passed(l) || skipped(w, l) ? `<p>✓ Ich kann ${esc(canDo(l))}.</p>` : `<p class="muted">○ <a href="#/lektion/${l.id}">${esc(canDo(l))}</a></p>`).join('')}</details>`).join('')}`;
 }
 
 // ---------- Wochenrückblick ----------
@@ -110,7 +139,7 @@ function weekDays(back = 0) {
 const weekXp = back => weekDays(back).reduce((s, d) => s + (state.log[d]?.xp || 0), 0);
 
 function weekCard() {
-  if (state.seenWeek === weekDays()[0] || !weekXp(1)) return '';
+  if (!cfg().weekly || state.seenWeek === weekDays()[0] || !weekXp(1)) return '';
   return '<a class="btn" href="#/woche/1">📅 Dein Wochenrückblick ist da</a>';
 }
 
@@ -122,7 +151,7 @@ function viewWeek(back) {
   const ids = new Set(days.flatMap(d => state.log[d]?.lessons || []));
   const learned = allLessons().filter(l => ids.has(l.id));
   const active = days.filter(d => state.log[d]).length;
-  const max = Math.max(GOAL, ...xp);
+  const max = Math.max(cfg().goal, ...xp);
   const date = d => `${d.slice(8)}.${d.slice(5, 7)}.`;
   const diff = sum - before;
   $view.innerHTML = `<h1>Wochenrückblick</h1>
@@ -130,7 +159,7 @@ function viewWeek(back) {
     <p class="muted">${date(days[0])} bis ${date(days[6])}</p>
     <div class="hero">${mascot(sum ? 'happy' : 'sad')}<div class="bubble">${sum ? `${sum} Punkte an ${active} ${active === 1 ? 'Tag' : 'Tagen'}.` : 'In dieser Woche ist noch nichts passiert.'}
       ${before ? `<br><span class="muted">${diff >= 0 ? `${diff} mehr` : `${-diff} weniger`} als in der Woche davor</span>` : ''}</div></div>
-    <div class="card week">${xp.map((v, i) => `<div><span>${v || ''}</span><i style="height:${Math.round(v / max * 90)}px" class="${v >= GOAL ? 'goal' : ''}"></i><small>${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][i]}</small></div>`).join('')}</div>
+    <div class="card week">${xp.map((v, i) => `<div><span>${v || ''}</span><i style="height:${Math.round(v / max * 90)}px" class="${v >= cfg().goal ? 'goal' : ''}"></i><small>${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][i]}</small></div>`).join('')}</div>
     <div class="card"><strong>Neu gelernt: ${learned.length}</strong>${learned.map(l => `<p>✓ ${esc(canDo(l))}</p>`).join('') || '<p class="muted">Noch keine neue Lektion.</p>'}</div>
     <a class="btn ghost" href="#/kann">Alles, was ich kann</a>`;
 }

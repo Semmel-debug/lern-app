@@ -146,4 +146,27 @@ a.chip { text-align: center; }
 .week div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
 .week i { display: block; width: 100%; min-height: 4px; border-radius: 6px; background: var(--purple); }
 .week i.goal { background: var(--green); }
+.setting { padding: 6px 0; justify-content: space-between; }
+.card.setting { padding: 10px 14px; }
+.setting select { width: auto; max-width: 55%; margin: 0; padding: 8px; }
+.path h2 { align-self: stretch; text-align: center; }
+.path > p { text-align: center; }
+.avatars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 8px; }
+.avatar { font-size: 26px; background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 4px; }
+.avatar.on { border-color: var(--purple); background: var(--soft); }
+.profile { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.profile span { font-size: 56px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: -2px; }
+.stats .card { margin: 0; text-align: center; }
+.stats .big { display: block; font-size: 24px; }
+:root { --soft: #e7e3ff; }
+:root[data-theme=dark] { --bg: #17131f; --card: #221d2e; --line: #3a3350; --text: #f3eefc; --muted: #a79fbd; --gray: #4a4458; --gray-d: #322d3f; --soft: #352d5c; color-scheme: dark; }
+:root[data-theme=dark] .pic .box { fill: #2c2640; }
+:root[data-theme=dark] .pic .hl { fill: var(--soft); animation-name: pop; }
+:root[data-theme=dark] .answer.right, :root[data-theme=dark] .feedback.ok { background: #16382b; }
+:root[data-theme=dark] .answer.wrong, :root[data-theme=dark] .feedback.no { background: #45222a; }
+:root[data-theme=dark] .answer.sel, :root[data-theme=dark] .level.done { background: var(--soft); }
+:root[data-size=big] #view, :root[data-size=big] #top { zoom: 1.12; }
+:root[data-anim=off] *, :root[data-anim=off] *::before { animation: none !important; transition: none !important; }
+:root[data-anim=off] #confetti { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } #confetti { display: none; } }

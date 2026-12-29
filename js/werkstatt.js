@@ -28,15 +28,7 @@ function viewWorkshop() {
       ${p.steps.length ? bar(projectDone(p), p.steps.length) : ''}</a>`).join('')}
     <h2>Eigene Lektionen</h2>
     ${state.own.map(o => `<a class="card" href="#/eigen/${esc(o.id)}">📝 ${esc(o.title)}<br><span class="muted">${o.cards.length} Karten</span></a>`).join('')}
-    <a class="btn ghost" href="#/eigen/neu">＋ Eigene Lektion anlegen</a>
-    <h2>Sicherung und Abgleich</h2>
-    ${syncCard()}
-    <div class="card"><p class="muted">Oder von Hand: hier speichern oder teilen, auf dem anderen Gerät „Zusammenführen“.</p>
-      <button class="btn ghost" id="export">⬇️ Sicherung speichern</button>
-      <button class="btn ghost" id="share" hidden>📤 An anderes Gerät teilen</button>
-      <label class="btn ghost">🔀 Zusammenführen<input type="file" data-import="merge" accept=".json,.txt,application/json,text/plain" hidden></label>
-      <label class="btn ghost" ${token() ? 'hidden' : ''}>♻️ Stand ersetzen<input type="file" data-import="replace" accept=".json,.txt,application/json,text/plain" hidden></label>
-      <p class="muted" id="msg" role="status"></p></div>`;
+    <a class="btn ghost" href="#/eigen/neu">＋ Eigene Lektion anlegen</a>`;
   $('#newproject').onsubmit = e => {
     e.preventDefault();
     const name = $('#pname').value.trim();
@@ -47,17 +39,6 @@ function viewWorkshop() {
     save();
     location.hash = `#/projekt/${p.id}`;
   };
-  bindSyncCard();
-  $('#export').onclick = exportBackup;
-  // Teilen-Knopf nur, wenn das Gerät Dateien teilen kann (vor allem Handys).
-  const file = backupFile();
-  if (navigator.canShare?.({ files: [file] })) {
-    $('#share').hidden = false;
-    $('#share').onclick = () => navigator.share({ files: [backupFile()] }).catch(() => {});
-  }
-  $$('[data-import]').forEach(input => {
-    input.onchange = () => { importBackup(input.files[0], input.dataset.import); input.value = ''; };
-  });
 }
 
 function viewProject(p) {
@@ -238,6 +219,31 @@ function answeredWrongAgain(key, ok) {
   save();
 }
 
+// ---------- Sicherung und Abgleich (in den Einstellungen) ----------
+function backupSection() {
+  return `${syncCard()}
+    <div class="card"><p class="muted">Oder von Hand: hier speichern oder teilen, auf dem anderen Gerät „Zusammenführen“.</p>
+      <button class="btn ghost" id="export">⬇️ Sicherung speichern</button>
+      <button class="btn ghost" id="share" hidden>📤 An anderes Gerät teilen</button>
+      <label class="btn ghost">🔀 Zusammenführen<input type="file" data-import="merge" accept=".json,.txt,application/json,text/plain" hidden></label>
+      <label class="btn ghost" ${token() ? 'hidden' : ''}>♻️ Stand ersetzen<input type="file" data-import="replace" accept=".json,.txt,application/json,text/plain" hidden></label>
+      <p class="muted" id="msg" role="status"></p></div>`;
+}
+
+function bindBackupSection() {
+  bindSyncCard();
+  $('#export').onclick = exportBackup;
+  // Teilen-Knopf nur, wenn das Gerät Dateien teilen kann (vor allem Handys).
+  const file = backupFile();
+  if (navigator.canShare?.({ files: [file] })) {
+    $('#share').hidden = false;
+    $('#share').onclick = () => navigator.share({ files: [backupFile()] }).catch(() => {});
+  }
+  $$('[data-import]').forEach(input => {
+    input.onchange = () => { importBackup(input.files[0], input.dataset.import); input.value = ''; };
+  });
+}
+
 // ---------- Sicherung ----------
 // Als .txt-Typ, weil Handys JSON-Dateien oft nicht teilen; geladen wird beides.
 function backupFile() {
@@ -267,6 +273,8 @@ function readBackup(text) {
   for (const [date, e] of Object.entries(d.log)) d.log[date] = { xp: Number(e?.xp) || 0, lessons: Array.isArray(e?.lessons) ? e.lessons.map(String) : [] };
   d.codeAt = Number(d.codeAt) || 0;
   d.seenWeek = String(d.seenWeek || '');
+  d.settings = cleanSettings(d.settings);
+  d.settingsAt = Number(d.settingsAt) || 0;
   d.code = isObj(d.code) ? { html: String(d.code.html || ''), css: String(d.code.css || ''), js: String(d.code.js || '') } : null;
   if (!isObj(d.today)) d.today = { day: null, xp: 0 };
   d.today.xp = Number(d.today.xp) || 0;
@@ -327,6 +335,8 @@ function mergeState(mine, other) {
   if ((other.seenWeek || '') > (m.seenWeek || '')) m.seenWeek = other.seenWeek;
   if (other.today.day === day() && (m.today.day !== day() || other.today.xp > m.today.xp)) m.today = other.today;
   if (!m.code || other.codeAt > m.codeAt) { m.code = other.code || m.code; m.codeAt = Math.max(m.codeAt, other.codeAt); }
+  // Einstellungen: die zuletzt geänderten gelten.
+  if (other.settingsAt > m.settingsAt) { m.settings = other.settings; m.settingsAt = other.settingsAt; }
   return m;
 }
 
@@ -338,8 +348,9 @@ function importBackup(file, mode) {
     else if (!confirm('Den Stand auf diesem Gerät durch die Sicherung ersetzen?')) return;
     localStorage.setItem(STORE, JSON.stringify(data));
     state = load();
+    applySettings();
     renderTop();
-    viewWorkshop();
+    viewSettings();
     $('#msg').textContent = mode === 'merge' ? 'Zusammengeführt.' : 'Sicherung geladen.';
   }).catch(() => { $('#msg').textContent = 'Das ist keine Sicherung der Lern-App.'; });
 }

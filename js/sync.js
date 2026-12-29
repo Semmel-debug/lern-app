@@ -38,13 +38,14 @@ function applyState(merged) {
   }
   Object.assign(state, merged);
   localStorage.setItem(STORE, JSON.stringify(state));
+  applySettings();
 }
 
 // Ansichten ohne laufende Aufgabe dürfen sich nach einem Abgleich neu zeichnen.
 function refreshView() {
   const page = location.hash.split('/')[1] || '';
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-  if (['', 'lernen', 'welt', 'abzeichen', 'kann', 'woche', 'werkstatt'].includes(page) && !typing && !$('.quizhead')) {
+  if (['', 'lernen', 'welt', 'abzeichen', 'kann', 'woche', 'werkstatt', 'profil'].includes(page) && !typing && !$('.quizhead')) {
     const y = window.scrollY;
     route();
     window.scrollTo(0, y);
@@ -118,7 +119,7 @@ function bindSyncCard() {
       sync.gist = null;
       await syncNow();
       if (sync.status.startsWith('⚠️')) localStorage.removeItem(TOKEN_KEY);
-      else viewWorkshop();
+      else viewSettings();
     };
     return;
   }
@@ -127,7 +128,7 @@ function bindSyncCard() {
     localStorage.removeItem(TOKEN_KEY);
     sync.gist = null;
     sync.status = '';
-    viewWorkshop();
+    viewSettings();
   };
 }
 
