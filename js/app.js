@@ -21,7 +21,7 @@ function load() {
   const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0,
     projects: [], notes: {}, own: [], wrong: {}, sim: {}, code: null,
     tests: {}, log: {}, deleted: {}, noteAt: {}, reviewDone: {}, seenWeek: '', codeAt: 0,
-    settings: null, settingsAt: 0 };
+    settings: null, settingsAt: 0, bought: [], rewards: [] };
   let data = empty;
   try { data = { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; } catch {}
   data.settings = cleanSettings(data.settings);
@@ -409,7 +409,7 @@ function viewTrainer() {
 
 // ---------- Navigation ----------
 function renderTop() {
-  $top.innerHTML = `<span class="stat">🔥 ${currentStreak()}</span><span class="stat">🏅 Level ${level()}</span><span class="stat">⭐ ${points()}</span>`;
+  $top.innerHTML = `<span class="stat">🔥 ${currentStreak()}</span><span class="stat">🏅 Level ${level()}</span><a class="stat" href="#/shop" aria-label="Shop">⭐ ${points()}</a>`;
 }
 
 function route() {
@@ -427,6 +427,7 @@ function route() {
   else if (page === 'eigen' && state.own.some(o => o.id === id)) { tab = 'werkstatt'; viewOwn(state.own.find(o => o.id === id)); }
   else if (page === 'kann') { tab = 'profil'; viewCan(); }
   else if (page === 'profil') { tab = 'profil'; viewProfile(); }
+  else if (page === 'shop') { tab = 'profil'; viewShop(); }
   else if (page === 'einstellungen') { tab = 'profil'; viewSettings(); }
   else if (page === 'woche') { tab = 'profil'; viewWeek(id === '1' ? 1 : 0); }
   else if (page === 'pruefung' && world && unitsOf(world)[location.hash.split('/')[3]]) { tab = 'lernen'; viewTest(world, +location.hash.split('/')[3]); }

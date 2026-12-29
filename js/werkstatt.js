@@ -275,6 +275,7 @@ function readBackup(text) {
   d.seenWeek = String(d.seenWeek || '');
   d.settings = cleanSettings(d.settings);
   d.settingsAt = Number(d.settingsAt) || 0;
+  for (const list of ['bought', 'rewards']) d[list] = (Array.isArray(d[list]) ? d[list] : []).filter(x => x && typeof x.id === 'string' && Number(x.price) > 0);
   d.code = isObj(d.code) ? { html: String(d.code.html || ''), css: String(d.code.css || ''), js: String(d.code.js || '') } : null;
   if (!isObj(d.today)) d.today = { day: null, xp: 0 };
   d.today.xp = Number(d.today.xp) || 0;
@@ -335,6 +336,11 @@ function mergeState(mine, other) {
   if ((other.seenWeek || '') > (m.seenWeek || '')) m.seenWeek = other.seenWeek;
   if (other.today.day === day() && (m.today.day !== day() || other.today.xp > m.today.xp)) m.today = other.today;
   if (!m.code || other.codeAt > m.codeAt) { m.code = other.code || m.code; m.codeAt = Math.max(m.codeAt, other.codeAt); }
+  // Käufe von allen Geräten zählen zusammen, gelöschte Belohnungen bleiben weg.
+  for (const list of ['bought', 'rewards']) {
+    const byId = new Map([...other[list], ...m[list]].map(x => [x.id, x]));
+    m[list] = [...byId.values()].filter(x => !m.deleted[x.id]).sort((a, b) => a.id.localeCompare(b.id));
+  }
   // Einstellungen: die zuletzt geänderten gelten.
   if (other.settingsAt > m.settingsAt) { m.settings = other.settings; m.settingsAt = other.settingsAt; }
   return m;

@@ -184,8 +184,9 @@ function addMoreLessons(worlds) {
   const safe = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   for (const [worldId, tier, lessons] of MORE_LESSONS) {
     const w = worlds.find(x => x.id === worldId);
+    const from = w.lessons.filter(l => l.tier === tier).length; // spätere Blöcke zählen weiter, IDs bleiben eindeutig
     lessons.forEach(([title, can, steps, text, quiz, home], i) => w.lessons.push({
-      id: `${worldId}-${tier}-${i + 1}`, tier, can, title, home, text: [text],
+      id: `${worldId}-${tier}-${from + i + 1}`, tier, can, title, home, text: [text],
       pic: Pic.flow(steps.split(';').map(safe), 0),
       quiz: quiz.map(q => { const [question, right, a, b, why] = q.split('|'); return [question, [right, a, b], why]; }),
     }));

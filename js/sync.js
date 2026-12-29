@@ -45,7 +45,7 @@ function applyState(merged) {
 function refreshView() {
   const page = location.hash.split('/')[1] || '';
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-  if (['', 'lernen', 'welt', 'abzeichen', 'kann', 'woche', 'werkstatt', 'profil'].includes(page) && !typing && !$('.quizhead')) {
+  if (['', 'lernen', 'welt', 'abzeichen', 'kann', 'woche', 'werkstatt', 'profil', 'shop'].includes(page) && !typing && !$('.quizhead')) {
     const y = window.scrollY;
     route();
     window.scrollTo(0, y);
