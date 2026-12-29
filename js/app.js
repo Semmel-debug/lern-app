@@ -20,15 +20,17 @@ function day(offset = 0) {
 function load() {
   const empty = { best: {}, streak: 0, lastDay: null, maxStreak: 0, perfect: false, bonus: 0, review: {}, today: { day: null, xp: 0 }, reviews: 0,
     projects: [], notes: {}, own: [], wrong: {}, sim: {}, code: null,
-    tests: {}, log: {}, deleted: {}, noteAt: {}, reviewDone: {}, seenWeek: '', codeAt: 0,
+    topics: [], tests: {}, log: {}, deleted: {}, noteAt: {}, reviewDone: {}, seenWeek: '', codeAt: 0,
     settings: null, settingsAt: 0, bought: [], rewards: [] };
   let data = empty;
   try { data = { ...empty, ...JSON.parse(localStorage.getItem(STORE)) }; } catch {}
   data.settings = cleanSettings(data.settings);
+  data.topics = cleanTopics(data.topics);
   return data;
 }
 addMoreLessons(WORLDS);
 let state = load();
+syncTopics();
 const save = () => { localStorage.setItem(STORE, JSON.stringify(state)); scheduleSync(); };
 
 const allLessons = () => WORLDS.flatMap(w => w.lessons);
@@ -70,10 +72,10 @@ const BADGES = [
   ['💯', '500 Punkte', '500 Punkte', '#12a594', () => points() >= 500],
   ['💎', '2000 Punkte', '2000 Punkte', '#0ea5e9', () => points() >= 2000],
   ['🧠', 'Frisch im Kopf', '5 Wiederholungen', '#d6409f', () => state.reviews >= 5],
-  ['🌍', 'Weltreise', 'In jeder Welt gelernt', '#30a46c', () => activeWorlds().every(w => doneIn(w) > 0)],
+  ['🌍', 'Weltreise', 'In jeder Welt gelernt', '#30a46c', () => activeWorlds().every(w => w.topic || doneIn(w) > 0)],
   ['🎬', 'Cutter', 'Alle DaVinci-Lektionen', '#b8461c', () => doneIn(WORLD_DAVINCI) === WORLD_DAVINCI.lessons.length],
   ['🛠️', 'Macher', 'Ein Projekt fertig', '#8b5e34', () => state.projects.some(p => p.status === 2)],
-  ['👑', 'Alles geschafft', 'Alle Lektionen', '#c99a2e', () => doneTotal() === allLessons().length],
+  ['👑', 'Alles geschafft', 'Alle Lektionen', '#c99a2e', () => WORLDS.every(w => w.topic || doneIn(w) === w.lessons.length)],
 ];
 const earned = () => BADGES.filter(b => b[4]()).map(b => b[1]);
 
@@ -120,7 +122,8 @@ function stagger() {
 
 // Übungswerkzeuge: [Welt, Adresse, Name]
 const TOOLS = [['davinci', '#/trainer', '⌨️ Shortcut-Trainer'], ['code', '#/spielplatz', '🧪 Code-Spielplatz'],
-  ['web', '#/spielplatz', '🧪 Code-Spielplatz'], ['foto', '#/blende', '📸 Foto-Simulator']];
+  ['web', '#/spielplatz', '🧪 Code-Spielplatz'], ['foto', '#/blende', '📸 Foto-Simulator'],
+  ['claude', '#/befehle', '⌨️ /Befehle lernen']];
 const toolLink = ([, href, name]) => `<a class="btn ghost" href="${href}">${name}</a>`;
 const allTools = () => TOOLS.filter(t => t[0] !== 'web').map(toolLink).join('');
 
@@ -144,11 +147,12 @@ function viewStart() {
     ${weekCard()}
     ${due ? `<a class="btn" href="#/ueben">🔁 Kurz wiederholen (${due})</a>` : ''}
     <a class="btn ghost" href="#/kann">💪 Das kann ich (${doneTotal()} von ${allLessons().length})</a>
-    <h2>Lernwelten</h2><div class="worlds">${activeWorlds().map(worldCard).join('')}</div>`;
+    <h2>Lernwelten</h2><div class="worlds">${activeWorlds().map(worldCard).join('')}</div>
+    <a class="btn ghost" href="#/neu">✨ Neues Thema mit KI</a>`;
 }
 
 function viewLearn() {
-  $view.innerHTML = `<h1>Lernwelten</h1><div class="worlds">${activeWorlds().map(worldCard).join('')}</div>`;
+  $view.innerHTML = `<h1>Lernwelten</h1><a class="btn" href="#/neu">✨ Neues Thema mit KI</a><p></p><div class="worlds">${activeWorlds().map(worldCard).join('')}</div>`;
 }
 
 function viewBadges() {
@@ -435,6 +439,8 @@ function route() {
   else if (page === 'spielplatz') { tab = 'ueben'; viewPlayground(); }
   else if (page === 'blende') { tab = 'ueben'; viewSimulator(); }
   else if (page === 'trainer') { tab = 'ueben'; viewTrainer(); }
+  else if (page === 'befehle') { tab = 'ueben'; viewCommands(); }
+  else if (page === 'neu') { tab = 'lernen'; viewNewTopic(id); }
   else if (page === 'abzeichen') { tab = 'profil'; viewBadges(); }
   else viewStart();
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));

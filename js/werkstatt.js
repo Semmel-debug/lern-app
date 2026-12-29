@@ -286,6 +286,7 @@ function readBackup(text) {
   d.own = (Array.isArray(d.own) ? d.own : []).filter(o => isObj(o) && Array.isArray(o.cards)).map(o => ({
     id: String(o.id), title: String(o.title), lastDay: o.lastDay, updated: Number(o.updated) || 0, cards: o.cards.filter(Array.isArray).map(c => [String(c[0]), String(c[1])]),
   }));
+  d.topics = cleanTopics(d.topics);
   return d;
 }
 
@@ -321,7 +322,7 @@ function mergeState(mine, other) {
   }
   for (const [id, at] of Object.entries(other.deleted)) m.deleted[id] = Math.max(m.deleted[id] || 0, at);
   for (const [key, w] of Object.entries(m.wrong)) if ((m.deleted[`w:${key}`] || 0) >= (w.at || 1)) delete m.wrong[key];
-  for (const list of ['projects', 'own']) {
+  for (const list of ['projects', 'own', 'topics']) {
     const byId = new Map(m[list].map(x => [x.id, x]));
     for (const x of other[list]) if (!byId.has(x.id) || (x.updated || 0) > (byId.get(x.id).updated || 0)) byId.set(x.id, x);
     m[list] = [...byId.values()].filter(x => !(m.deleted[x.id] >= (x.updated || 0)));
@@ -354,6 +355,7 @@ function importBackup(file, mode) {
     else if (!confirm('Den Stand auf diesem Gerät durch die Sicherung ersetzen?')) return;
     localStorage.setItem(STORE, JSON.stringify(data));
     state = load();
+    syncTopics();
     applySettings();
     renderTop();
     viewSettings();

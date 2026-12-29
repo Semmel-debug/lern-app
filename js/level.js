@@ -61,7 +61,7 @@ function viewWorld(w) {
     <span class="node ${cls}">${inside}</span>${extra}<small>${esc(label)}</small></a>`;
   const units = unitsOf(w);
   $view.innerHTML = `<div class="banner" style="--c:${w.color}"><h1>${w.icon} ${w.name}</h1>Level ${worldLevel(w)} von ${units.length} geschafft · ${doneIn(w)} von ${w.lessons.length} Lektionen</div>
-    ${TOOLS.filter(t => t[0] === w.id).map(toolLink).join('')}
+    ${TOOLS.filter(t => t[0] === w.id).map(toolLink).join('')}${w.topic ? topicButtons(w) : ''}
     <label class="row card setting"><span class="grow">Dein Niveau</span>${tierSelect(w)}</label>
     <div class="path" style="--c:${w.color}">${units.map((unit, u) => {
       const tier = tierOf(unit[0]);
@@ -78,6 +78,7 @@ function viewWorld(w) {
         }).join('') +
         step(`#/pruefung/${w.id}/${u}`, unitDone(w, u) ? 'done' : ready ? 'now' : '', unitDone(w, u) ? '👑' : ready ? '🏁' : '🔒', `Prüfung Level ${u + 1}`);
     }).join('')}</div>`;
+  if (w.topic) bindTopicButtons(w);
   $('[data-start]').onchange = e => { setCfg({ start: { ...cfg().start, [w.id]: +e.target.value } }); viewWorld(w); };
 }
 

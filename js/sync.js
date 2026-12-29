@@ -38,6 +38,7 @@ function applyState(merged) {
   }
   Object.assign(state, merged);
   localStorage.setItem(STORE, JSON.stringify(state));
+  syncTopics();
   applySettings();
 }
 
